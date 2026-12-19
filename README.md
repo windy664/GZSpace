@@ -10,9 +10,8 @@ Ru41 个人助理的多平台客户端（Flutter：Android / iOS / macOS / Windo
 
 ```bash
 flutter pub get
-flutter run -d linux \
-  --dart-define=RU41_BASE_URL=http://192.168.1.223:4141 \
-  --dart-define=RU41_TOKEN=<至少24字节>
+cp dart_defines.example.json dart_defines.json   # 填 token，已 gitignore
+flutter run -d linux --dart-define-from-file=dart_defines.json
 
 flutter analyze
 flutter test
