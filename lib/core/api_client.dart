@@ -35,16 +35,13 @@ class SseFrame {
 }
 
 class ApiClient {
-  ApiClient({
-    required String baseUrl,
-    required String token,
-    http.Client? client,
-  }) : baseUrl = _normalize(baseUrl),
-       token = token.trim(),
-       _client = client ?? http.Client();
+  ApiClient({required String baseUrl, String token = '', http.Client? client})
+    : baseUrl = normalizeBaseUrl(baseUrl),
+      token = token.trim(),
+      _client = client ?? http.Client();
 
   /// 去掉结尾斜杠，避免拼出 `//api/v1`。
-  static String _normalize(String raw) {
+  static String normalizeBaseUrl(String raw) {
     var value = raw.trim();
     while (value.endsWith('/')) {
       value = value.substring(0, value.length - 1);
@@ -56,11 +53,14 @@ class ApiClient {
   final String token;
   final http.Client _client;
 
-  /// 连接是否配置完整（调用方用来决定要不要显示设置页）。
-  bool get configured => baseUrl.isNotEmpty && token.length >= 24;
+  /// 只要求地址：开发阶段直连生产机，token 走编译期注入。
+  /// 空 token 时请求不带 Authorization 头，让后端的 401 自己说话。
+  bool get configured => baseUrl.isNotEmpty;
+
+  bool get hasToken => token.isNotEmpty;
 
   Map<String, String> get _headers => {
-    'authorization': 'Bearer $token',
+    if (hasToken) 'authorization': 'Bearer $token',
     'accept': 'application/json',
   };
 
@@ -193,44 +193,13 @@ class ApiClient {
       throw ApiException(response.statusCode, body.isEmpty ? 'sse' : body);
     }
 
-    var id = StringBuffer();
-    var event = StringBuffer();
-    var data = StringBuffer();
-    var hasData = false;
-
+    final parser = SseFrameParser();
     final lines = response.stream
         .transform(utf8.decoder)
         .transform(const LineSplitter());
     await for (final line in lines) {
-      if (line.isEmpty) {
-        if (hasData) {
-          yield SseFrame(
-            id: id.isEmpty ? null : id.toString(),
-            event: event.isEmpty ? null : event.toString(),
-            data: data.toString(),
-          );
-        }
-        id = StringBuffer();
-        event = StringBuffer();
-        data = StringBuffer();
-        hasData = false;
-        continue;
-      }
-      if (line.startsWith(':')) continue;
-      final colon = line.indexOf(':');
-      final field = colon == -1 ? line : line.substring(0, colon);
-      var value = colon == -1 ? '' : line.substring(colon + 1);
-      if (value.startsWith(' ')) value = value.substring(1);
-      switch (field) {
-        case 'id':
-          id = StringBuffer(value);
-        case 'event':
-          event = StringBuffer(value);
-        case 'data':
-          if (hasData) data.write('\n');
-          data.write(value);
-          hasData = true;
-      }
+      final frame = parser.addLine(line);
+      if (frame != null) yield frame;
     }
   }
 
@@ -287,4 +256,51 @@ class EventStream {
   }
 
   void close() => _closed = true;
+}
+
+/// SSE 帧解析：按行喂，遇到空行吐一帧。
+///
+/// 单独拆出来是因为它是「协议细节」，必须能离线测 —— 后端改分隔或加
+/// 多行 data，这里要能立刻被单测抓住。
+class SseFrameParser {
+  final _id = StringBuffer();
+  final _event = StringBuffer();
+  final _data = StringBuffer();
+  bool _hasData = false;
+
+  SseFrame? addLine(String line) {
+    if (line.isEmpty) {
+      if (!_hasData) return null;
+      final frame = SseFrame(
+        id: _id.isEmpty ? null : _id.toString(),
+        event: _event.isEmpty ? null : _event.toString(),
+        data: _data.toString(),
+      );
+      _id.clear();
+      _event.clear();
+      _data.clear();
+      _hasData = false;
+      return frame;
+    }
+    if (line.startsWith(':')) return null;
+    final colon = line.indexOf(':');
+    final field = colon == -1 ? line : line.substring(0, colon);
+    var value = colon == -1 ? '' : line.substring(colon + 1);
+    if (value.startsWith(' ')) value = value.substring(1);
+    switch (field) {
+      case 'id':
+        _id
+          ..clear()
+          ..write(value);
+      case 'event':
+        _event
+          ..clear()
+          ..write(value);
+      case 'data':
+        if (_hasData) _data.write('\n');
+        _data.write(value);
+        _hasData = true;
+    }
+    return null;
+  }
 }

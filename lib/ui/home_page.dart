@@ -51,9 +51,10 @@ class _HomePageState extends State<HomePage> {
                         padding: EdgeInsets.symmetric(vertical: 16),
                         child: Icon(Icons.hub_outlined, size: 28),
                       ),
-                      trailing: _ConnectionDot(
+                      trailing: _ConnectionStatus(
                         online: controller.eventsOnline,
-                        onDisconnect: controller.disconnect,
+                        endpoint: controller.endpoint,
+                        onRefresh: controller.refreshAll,
                       ),
                       destinations: [
                         const NavigationRailDestination(
@@ -120,11 +121,16 @@ class _HomePageState extends State<HomePage> {
   );
 }
 
-class _ConnectionDot extends StatelessWidget {
-  const _ConnectionDot({required this.online, required this.onDisconnect});
+class _ConnectionStatus extends StatelessWidget {
+  const _ConnectionStatus({
+    required this.online,
+    required this.endpoint,
+    required this.onRefresh,
+  });
 
   final bool online;
-  final VoidCallback onDisconnect;
+  final String endpoint;
+  final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -134,7 +140,7 @@ class _ConnectionDot extends StatelessWidget {
       child: Column(
         children: [
           Tooltip(
-            message: online ? '事件流在线' : '事件流未连接',
+            message: '$endpoint\n${online ? '事件流在线' : '事件流未连接'}',
             child: Icon(
               online ? Icons.circle : Icons.circle_outlined,
               size: 12,
@@ -145,9 +151,9 @@ class _ConnectionDot extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           IconButton(
-            tooltip: '断开连接',
-            onPressed: onDisconnect,
-            icon: const Icon(Icons.logout, size: 20),
+            tooltip: '刷新',
+            onPressed: onRefresh,
+            icon: const Icon(Icons.refresh, size: 20),
           ),
         ],
       ),

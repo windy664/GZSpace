@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'core/app_controller.dart';
-import 'ui/connect_page.dart';
 import 'ui/home_page.dart';
 
 void main() {
@@ -50,9 +49,6 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
             return const Scaffold(
               body: Center(child: CircularProgressIndicator()),
             );
-          }
-          if (!widget.controller.connected) {
-            return ConnectPage(controller: widget.controller);
           }
           return HomePage(controller: widget.controller);
         },
