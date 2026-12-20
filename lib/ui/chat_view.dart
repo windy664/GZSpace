@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,19 +21,39 @@ class ChatView extends StatefulWidget {
 class _ChatViewState extends State<ChatView> {
   final _scroll = ScrollController();
   int _lastCount = 0;
+  bool _atBottom = true;
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onChanged);
+    _scroll.addListener(_onScroll);
     _lastCount = widget.controller.chat.length;
   }
 
   @override
   void dispose() {
     widget.controller.removeListener(_onChanged);
-    _scroll.dispose();
+    _scroll
+      ..removeListener(_onScroll)
+      ..dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final bottom =
+        _scroll.position.maxScrollExtent - _scroll.position.pixels < 120;
+    if (bottom != _atBottom) setState(() => _atBottom = bottom);
+  }
+
+  void _jumpToBottom() {
+    if (!_scroll.hasClients) return;
+    _scroll.animateTo(
+      _scroll.position.maxScrollExtent,
+      duration: const Duration(milliseconds: 240),
+      curve: const Cubic(0.16, 1, 0.3, 1),
+    );
   }
 
   void _onChanged() {
@@ -68,13 +90,25 @@ class _ChatViewState extends State<ChatView> {
               ),
             ),
           Expanded(
-            child: controller.chat.isEmpty
-                ? _Empty(controller: controller)
-                : _Turns(
-                    turns: controller.chat,
-                    scroll: _scroll,
-                    onRetry: (taskId) => controller.retryTask(taskId),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: controller.chat.isEmpty
+                      ? _Empty(controller: controller)
+                      : _Turns(
+                          turns: controller.chat,
+                          scroll: _scroll,
+                          onRetry: (taskId) => controller.retryTask(taskId),
+                        ),
+                ),
+                if (!_atBottom && controller.chat.isNotEmpty)
+                  Positioned(
+                    right: 40,
+                    bottom: 12,
+                    child: _ScrollToBottom(onTap: _jumpToBottom),
                   ),
+              ],
+            ),
           ),
           _Composer(controller: controller),
         ],
@@ -592,6 +626,24 @@ class _Running extends StatefulWidget {
 
 class _RunningState extends State<_Running>
     with SingleTickerProviderStateMixin {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => mounted ? setState(() {}) : null,
+    );
+  }
+
+  String _elapsed() {
+    final seconds =
+        (DateTime.now().millisecondsSinceEpoch - widget.turn.at) ~/ 1000;
+    if (seconds < 60) return '${seconds}s';
+    return '${seconds ~/ 60}m${seconds % 60}s';
+  }
+
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),
@@ -599,6 +651,7 @@ class _RunningState extends State<_Running>
 
   @override
   void dispose() {
+    _tick?.cancel();
     _pulse.dispose();
     super.dispose();
   }
@@ -626,7 +679,9 @@ class _RunningState extends State<_Running>
           ),
           const SizedBox(width: 10),
           Text(
-            widget.turn.status == TaskStatus.queued ? '排队中' : '运行中',
+            widget.turn.status == TaskStatus.queued
+                ? '排队中'
+                : '运行中 · ${_elapsed()}',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -739,6 +794,7 @@ class _ComposerState extends State<_Composer> {
     final theme = Theme.of(context);
     final backend = widget.controller.meta?.defaultBackend;
     final transportLabel = widget.controller.isFfi ? '本机核心' : '服务端';
+    final running = widget.controller.chat.any((turn) => turn.running);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(32, 4, 32, 22),
@@ -834,7 +890,10 @@ class _ComposerState extends State<_Composer> {
                             ),
                             const SizedBox(width: 8),
                           ],
-                          _SendButton(enabled: _hasText, onTap: _send),
+                          if (running)
+                            _StopButton(onTap: widget.controller.cancelRunning)
+                          else
+                            _SendButton(enabled: _hasText, onTap: _send),
                         ],
                       ),
                     ],
@@ -986,6 +1045,102 @@ class _SendButtonState extends State<_SendButton> {
             color: enabled
                 ? theme.colorScheme.surface
                 : theme.colorScheme.surfaceContainerHighest,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 「回到底部」：长对话滚上去后浮出（Codex 同款行为）。
+class _ScrollToBottom extends StatefulWidget {
+  const _ScrollToBottom({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  State<_ScrollToBottom> createState() => _ScrollToBottomState();
+}
+
+class _ScrollToBottomState extends State<_ScrollToBottom> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            shape: BoxShape.circle,
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: _hover ? 0.10 : 0.06),
+                blurRadius: 10,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Icon(
+            Icons.arrow_downward,
+            size: 16,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 运行中的「停止」键：Codex 会把发送键换成方块。
+class _StopButton extends StatefulWidget {
+  const _StopButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  State<_StopButton> createState() => _StopButtonState();
+}
+
+class _StopButtonState extends State<_StopButton> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Tooltip(
+      message: '停止当前任务（Esc）',
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTapUp: (_) {
+          setState(() => _pressed = false);
+          widget.onTap();
+        },
+        child: AnimatedScale(
+          scale: _pressed ? 0.92 : 1,
+          duration: const Duration(milliseconds: 110),
+          child: Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: theme.colorScheme.onSurface,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.stop_rounded,
+              size: 18,
+              color: theme.colorScheme.surface,
+            ),
           ),
         ),
       ),
