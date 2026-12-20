@@ -169,6 +169,7 @@ Map<String, dynamic> conversationToJson(Conversation conversation) => {
   'updated_at': conversation.updatedAt,
   'workspace_id': conversation.workspaceId,
   'last_read_at': conversation.lastReadAt,
+  'pinned': conversation.pinned,
   'turns': conversation.turns.take(200).map(chatTurnToJson).toList(),
 };
 
@@ -177,6 +178,7 @@ Conversation conversationFromJson(Map<String, dynamic> json) => Conversation(
   title: json['title'] as String? ?? '',
   workspaceId: json['workspace_id'] as String? ?? '',
   lastReadAt: (json['last_read_at'] as num?)?.toInt() ?? 0,
+  pinned: json['pinned'] as bool? ?? false,
   updatedAt: (json['updated_at'] as num?)?.toInt() ?? 0,
   turns:
       (json['turns'] as List?)
@@ -193,6 +195,7 @@ class UiState {
     this.sidebarCollapsed = false,
     this.workspaceId = '',
     this.workspaces = const [],
+    this.themeMode = 'system',
   });
 
   final double sidebarWidth;
@@ -200,10 +203,14 @@ class UiState {
   final String workspaceId;
   final List<Workspace> workspaces;
 
+  /// system | light | dark
+  final String themeMode;
+
   Map<String, dynamic> toJson() => {
     'sidebar_width': sidebarWidth,
     'sidebar_collapsed': sidebarCollapsed,
     'workspace_id': workspaceId,
+    'theme_mode': themeMode,
     'workspaces': workspaces.map((item) => item.toJson()).toList(),
   };
 
@@ -211,6 +218,7 @@ class UiState {
     sidebarWidth: (json['sidebar_width'] as num?)?.toDouble() ?? 280,
     sidebarCollapsed: json['sidebar_collapsed'] as bool? ?? false,
     workspaceId: json['workspace_id'] as String? ?? '',
+    themeMode: json['theme_mode'] as String? ?? 'system',
     workspaces:
         (json['workspaces'] as List?)
             ?.whereType<Map<String, dynamic>>()

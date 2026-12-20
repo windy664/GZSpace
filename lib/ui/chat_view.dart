@@ -139,6 +139,14 @@ class _Header extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 26),
         child: Row(
           children: [
+            if (MediaQuery.of(context).size.width >= 880) ...[
+              _GhostIcon(
+                icon: Icons.vertical_split_outlined,
+                tooltip: controller.sidebarCollapsed ? '展开侧栏' : '收起侧栏',
+                onTap: controller.toggleSidebar,
+              ),
+              const SizedBox(width: 6),
+            ],
             Flexible(
               child: Text(
                 controller.activeConversation?.displayTitle ?? '新对话',
@@ -150,24 +158,6 @@ class _Header extends StatelessWidget {
               ),
             ),
             const Spacer(),
-            if (controller.sidebarCollapsed &&
-                MediaQuery.of(context).size.width >= 880)
-              _GhostIcon(
-                icon: Icons.vertical_split_outlined,
-                tooltip: '展开侧栏',
-                onTap: controller.toggleSidebar,
-              ),
-            _GhostIcon(
-              icon: Icons.refresh,
-              tooltip: '刷新（Ctrl/Cmd+R）',
-              onTap: controller.refreshAll,
-            ),
-            const SizedBox(width: 2),
-            _GhostIcon(
-              icon: Icons.add,
-              tooltip: '新对话（Ctrl/Cmd+N）',
-              onTap: controller.newConversation,
-            ),
           ],
         ),
       ),
@@ -859,7 +849,7 @@ class _ComposerState extends State<_Composer> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final backend = widget.controller.activeBackend;
+    final modelLabel = widget.controller.activeModelLabel;
     final transportLabel = widget.controller.isFfi ? '本机核心' : '服务端';
     final running = widget.controller.chat.any((turn) => turn.running);
 
@@ -963,10 +953,10 @@ class _ComposerState extends State<_Composer> {
                           const Spacer(),
                           if (widget.controller.backends.isNotEmpty)
                             _BackendChip(controller: widget.controller)
-                          else if (backend != null && backend.isNotEmpty)
+                          else if (modelLabel != null && modelLabel.isNotEmpty)
                             _Chip(
                               icon: Icons.smart_toy_outlined,
-                              label: backend,
+                              label: modelLabel,
                             ),
                           const SizedBox(width: 8),
                           if (running)
@@ -1362,9 +1352,9 @@ class _BackendChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final active = controller.activeBackend;
+    final active = controller.activeModelLabel;
     return PopupMenuButton<String>(
-      tooltip: '选择 Agent 底座',
+      tooltip: '选择模型',
       position: PopupMenuPosition.over,
       onSelected: (value) =>
           controller.selectBackend(value == '__default' ? null : value),
@@ -1373,12 +1363,31 @@ class _BackendChip extends StatelessWidget {
         for (final item in controller.backends)
           PopupMenuItem(
             value: item.id,
-            child: Text(item.name.isEmpty ? item.id : item.name),
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (item.model != null && item.model!.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    item.id,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.outline,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
       ],
       child: _Chip(
-        icon: Icons.smart_toy_outlined,
-        label: active == null || active.isEmpty ? '默认' : active,
+        icon: Icons.auto_awesome_outlined,
+        label: active == null || active.isEmpty ? '默认模型' : active,
       ),
     );
   }

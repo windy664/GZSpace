@@ -33,7 +33,7 @@ void main() {
     controller.selectConversation('c1');
     controller.backends = const [
       BackendInfo(id: 'codex', name: 'codex'),
-      BackendInfo(id: 'pi', name: 'pi'),
+      BackendInfo(id: 'pi', name: 'pi', model: 'intern/Sage-S2.1-Flash'),
     ];
 
     await tester.pumpWidget(
@@ -46,9 +46,13 @@ void main() {
     expect(controller.activeBackend, 'codex');
     await tester.tap(find.text('codex'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('pi').last);
+
+    // 菜单里显示的是模型名，不是路由键。
+    expect(find.text('intern/Sage-S2.1-Flash'), findsOneWidget);
+    await tester.tap(find.text('intern/Sage-S2.1-Flash'));
     await tester.pumpAndSettle();
 
     expect(controller.activeBackend, 'pi');
+    expect(controller.activeModelLabel, 'intern/Sage-S2.1-Flash');
   });
 }

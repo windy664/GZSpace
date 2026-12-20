@@ -225,6 +225,8 @@ class _ConversationListState extends State<ConversationList> {
                           controller,
                           conversation,
                         ),
+                        onTogglePin: () =>
+                            controller.togglePin(conversation.id),
                         onDelete: () =>
                             controller.deleteConversation(conversation.id),
                       );
@@ -339,6 +341,27 @@ class _WorkspaceRow extends StatefulWidget {
 class _WorkspaceRowState extends State<_WorkspaceRow> {
   bool _hover = false;
 
+  Future<void> _showWorkspaceMenu(BuildContext context, Offset position) async {
+    if (widget.onRename == null && widget.onDelete == null) return;
+    final selected = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        position.dx,
+        position.dy,
+        position.dx,
+        position.dy,
+      ),
+      items: [
+        if (widget.onRename != null)
+          const PopupMenuItem(value: 'rename', child: Text('重命名')),
+        if (widget.onDelete != null)
+          const PopupMenuItem(value: 'delete', child: Text('删除')),
+      ],
+    );
+    if (selected == 'rename') widget.onRename?.call();
+    if (selected == 'delete') widget.onDelete?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -348,6 +371,8 @@ class _WorkspaceRowState extends State<_WorkspaceRow> {
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
         onTap: widget.onTap,
+        onSecondaryTapUp: (details) =>
+            _showWorkspaceMenu(context, details.globalPosition),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
@@ -413,6 +438,7 @@ class _Row extends StatefulWidget {
     this.workspaceName,
     required this.onTap,
     required this.onRename,
+    required this.onTogglePin,
     required this.onDelete,
   });
 
@@ -421,6 +447,7 @@ class _Row extends StatefulWidget {
   final String? workspaceName;
   final VoidCallback onTap;
   final VoidCallback onRename;
+  final VoidCallback onTogglePin;
   final VoidCallback onDelete;
 
   @override
@@ -441,6 +468,8 @@ class _RowState extends State<_Row> {
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
         onTap: widget.onTap,
+        onSecondaryTapUp: (details) =>
+            _showContextMenu(context, details.globalPosition),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           margin: const EdgeInsets.only(bottom: 1),
@@ -470,6 +499,11 @@ class _RowState extends State<_Row> {
                         ),
                       ),
                     ),
+                    if (widget.conversation.pinned)
+                      const Padding(
+                        padding: EdgeInsets.only(left: 6),
+                        child: Icon(Icons.push_pin, size: 12),
+                      ),
                     if (widget.workspaceName != null) ...[
                       const SizedBox(width: 6),
                       Flexible(
@@ -513,25 +547,41 @@ class _RowState extends State<_Row> {
                   ],
                 ),
               ),
-              if (_hover || selected)
-                PopupMenuButton<String>(
-                  tooltip: '会话操作',
-                  padding: EdgeInsets.zero,
-                  iconSize: 16,
-                  onSelected: (value) {
-                    if (value == 'rename') widget.onRename();
-                    if (value == 'delete') _confirmDelete(context);
-                  },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(value: 'rename', child: Text('重命名')),
-                    PopupMenuItem(value: 'delete', child: Text('删除')),
-                  ],
-                ),
             ],
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _showContextMenu(BuildContext context, Offset position) async {
+    final selected = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        position.dx,
+        position.dy,
+        position.dx,
+        position.dy,
+      ),
+      items: [
+        const PopupMenuItem(value: 'rename', child: Text('重命名')),
+        PopupMenuItem(
+          value: 'pin',
+          child: Text(widget.conversation.pinned ? '取消置顶' : '置顶'),
+        ),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'delete', child: Text('删除')),
+      ],
+    );
+    if (!mounted || selected == null) return;
+    switch (selected) {
+      case 'rename':
+        widget.onRename();
+      case 'pin':
+        widget.onTogglePin();
+      case 'delete':
+        await _confirmDelete(this.context);
+    }
   }
 
   Future<void> _confirmDelete(BuildContext context) async {

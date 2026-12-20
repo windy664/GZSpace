@@ -33,23 +33,22 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
   @override
   Widget build(BuildContext context) {
     const seed = Color(0xFF4C6FFF);
-    return MaterialApp(
-      title: 'GZSpace',
-      debugShowCheckedModeBanner: false,
-      // 默认白天模式（不跟随系统），夜间主题留着备用。
-      theme: _buildTheme(seed, Brightness.light),
-      darkTheme: _buildTheme(seed, Brightness.dark),
-      themeMode: ThemeMode.light,
-      home: ListenableBuilder(
-        listenable: widget.controller,
-        builder: (context, _) {
-          if (widget.controller.booting) {
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            );
-          }
-          return HomePage(controller: widget.controller);
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) => MaterialApp(
+        title: 'GZSpace',
+        debugShowCheckedModeBanner: false,
+        // 默认白天模式（不跟随系统），夜间主题留着备用。
+        theme: _buildTheme(seed, Brightness.light),
+        darkTheme: _buildTheme(seed, Brightness.dark),
+        themeMode: switch (widget.controller.themeMode) {
+          AppThemeMode.light => ThemeMode.light,
+          AppThemeMode.dark => ThemeMode.dark,
+          AppThemeMode.system => ThemeMode.system,
         },
+        home: widget.controller.booting
+            ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+            : HomePage(controller: widget.controller),
       ),
     );
   }

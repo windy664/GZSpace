@@ -63,6 +63,25 @@ class IconRail extends StatelessWidget {
             onTap: () => onSelect(3),
           ),
           const Spacer(),
+          _RailButton(
+            icon: switch (controller.themeMode) {
+              AppThemeMode.dark => Icons.dark_mode_outlined,
+              AppThemeMode.light => Icons.light_mode_outlined,
+              AppThemeMode.system => Icons.brightness_auto_outlined,
+            },
+            selectedIcon: switch (controller.themeMode) {
+              AppThemeMode.dark => Icons.dark_mode,
+              AppThemeMode.light => Icons.light_mode,
+              AppThemeMode.system => Icons.brightness_auto,
+            },
+            tooltip: switch (controller.themeMode) {
+              AppThemeMode.system => '主题：跟随系统',
+              AppThemeMode.light => '主题：浅色',
+              AppThemeMode.dark => '主题：深色',
+            },
+            selected: false,
+            onTap: controller.cycleTheme,
+          ),
           _AccountButton(controller: controller),
           const SizedBox(height: 10),
         ],

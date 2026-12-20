@@ -64,27 +64,39 @@ class TaskItem {
   );
 }
 
-/// 已注册的 Agent 底座。
+/// 已注册的 Agent 底座（界面上按「模型」展示）。
 class BackendInfo {
   const BackendInfo({
     required this.id,
     required this.name,
+    this.model,
     this.description,
-    this.capabilities = const [],
+    this.supportsResume = false,
   });
 
+  /// 路由键（codex / pi …），`tasks.enqueue` 用的是它。
   final String id;
+
+  /// 展示名，没有时等于 [id]。
   final String name;
+
+  /// 该底座实际使用的模型（可能为空，空时展示 id）。
+  final String? model;
   final String? description;
-  final List<String> capabilities;
+  final bool supportsResume;
+
+  /// 界面上显示什么：优先模型名。
+  String get label {
+    final value = model?.trim();
+    return (value == null || value.isEmpty) ? id : value;
+  }
 
   factory BackendInfo.fromJson(Map<String, dynamic> json) => BackendInfo(
     id: json['id'] as String? ?? '',
     name: json['name'] as String? ?? json['id'] as String? ?? '',
+    model: json['model'] as String?,
     description: json['description'] as String?,
-    capabilities:
-        (json['capabilities'] as List?)?.whereType<String>().toList() ??
-        const [],
+    supportsResume: json['supports_resume'] as bool? ?? false,
   );
 }
 

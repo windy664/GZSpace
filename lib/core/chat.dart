@@ -33,6 +33,7 @@ class Conversation {
     this.title = '',
     this.workspaceId = '',
     this.lastReadAt = 0,
+    this.pinned = false,
   });
 
   final String id;
@@ -43,6 +44,9 @@ class Conversation {
 
   /// 上次打开时间（毫秒），用于未读小圆点。
   int lastReadAt;
+
+  /// 置顶（右键菜单）。
+  bool pinned;
   final List<ChatTurn> turns;
   int updatedAt;
 

@@ -17,6 +17,8 @@ import 'models.dart';
 import 'models_local.dart';
 import 'transport.dart';
 
+enum AppThemeMode { system, light, dark }
+
 class AppController extends ChangeNotifier {
   AppController([this._transport, LocalStore? store])
     : _store = store ?? LocalStore();
@@ -49,6 +51,16 @@ class AppController extends ChangeNotifier {
       meta?.defaultBackend ??
       (backends.isEmpty ? null : backends.first.id);
 
+  /// 界面上展示的模型名：优先底座上报的 model，其次 id。
+  String? get activeModelLabel {
+    final id = activeBackend;
+    if (id == null) return null;
+    for (final item in backends) {
+      if (item.id == id) return item.label;
+    }
+    return id;
+  }
+
   /// 全部会话，按更新时间倒序。首项为当前会话。
   final List<Conversation> conversations = [];
 
@@ -71,6 +83,9 @@ class AppController extends ChangeNotifier {
   double sidebarWidth = 260;
   bool sidebarCollapsed = false;
 
+  /// 主题：跟随系统 / 浅色 / 深色。
+  AppThemeMode themeMode = AppThemeMode.system;
+
   /// 工作区（Codex 的 Project）。
   List<Workspace> workspaces = [];
   String workspaceId = '';
@@ -82,12 +97,18 @@ class AppController extends ChangeNotifier {
     return null;
   }
 
-  /// 当前工作区下的会话（空工作区 = 全部）。
+  /// 当前工作区下的会话（空工作区 = 全部）；置顶在前，其余按更新时间倒序。
   List<Conversation> get visibleConversations {
-    if (workspaceId.isEmpty) return conversations;
-    return conversations
-        .where((item) => item.workspaceId == workspaceId)
-        .toList();
+    final items = workspaceId.isEmpty
+        ? [...conversations]
+        : conversations
+              .where((item) => item.workspaceId == workspaceId)
+              .toList();
+    items.sort((a, b) {
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
+    return items;
   }
 
   Timer? _chatPoll;
@@ -176,6 +197,11 @@ class AppController extends ChangeNotifier {
     if (ui != null) {
       sidebarWidth = ui.sidebarWidth.clamp(220, 400);
       sidebarCollapsed = ui.sidebarCollapsed;
+      themeMode = switch (ui.themeMode) {
+        'light' => AppThemeMode.light,
+        'dark' => AppThemeMode.dark,
+        _ => AppThemeMode.system,
+      };
       workspaceId = ui.workspaceId;
       workspaces = [...ui.workspaces];
     }
@@ -195,12 +221,28 @@ class AppController extends ChangeNotifier {
         sidebarCollapsed: sidebarCollapsed,
         workspaceId: workspaceId,
         workspaces: workspaces,
+        themeMode: switch (themeMode) {
+          AppThemeMode.light => 'light',
+          AppThemeMode.dark => 'dark',
+          AppThemeMode.system => 'system',
+        },
       ),
     );
   }
 
   void setSidebarWidth(double width) {
     sidebarWidth = width.clamp(220, 400);
+    _persistUi();
+    notifyListeners();
+  }
+
+  /// 三态循环：跟随系统 → 浅色 → 深色 → 跟随系统。
+  void cycleTheme() {
+    themeMode = switch (themeMode) {
+      AppThemeMode.system => AppThemeMode.light,
+      AppThemeMode.light => AppThemeMode.dark,
+      AppThemeMode.dark => AppThemeMode.system,
+    };
     _persistUi();
     notifyListeners();
   }
@@ -248,6 +290,14 @@ class AppController extends ChangeNotifier {
       if (item.id == id) {
         item.lastReadAt = DateTime.now().millisecondsSinceEpoch;
       }
+    }
+    _store.saveConversations(conversations);
+    notifyListeners();
+  }
+
+  void togglePin(String id) {
+    for (final item in conversations) {
+      if (item.id == id) item.pinned = !item.pinned;
     }
     _store.saveConversations(conversations);
     notifyListeners();
