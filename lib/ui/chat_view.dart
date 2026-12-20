@@ -351,16 +351,8 @@ class _SuggestionRowState extends State<_SuggestionRow> {
           ),
           child: Row(
             children: [
-              Container(
-                width: 26,
-                height: 26,
-                decoration: BoxDecoration(
-                  color: widget.color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Icon(widget.icon, size: 15, color: widget.color),
-              ),
-              const SizedBox(width: 14),
+              Icon(widget.icon, size: 18, color: widget.color),
+              const SizedBox(width: 16),
               Expanded(
                 child: Text(
                   widget.text,

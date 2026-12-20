@@ -216,6 +216,7 @@ class _ConversationListState extends State<ConversationList> {
                       final conversation = items[index];
                       return _Row(
                         conversation: conversation,
+                        workspaceName: _workspaceName(controller, conversation),
                         selected: conversation.id == active?.id,
                         onTap: () =>
                             controller.selectConversation(conversation.id),
@@ -409,6 +410,7 @@ class _Row extends StatefulWidget {
   const _Row({
     required this.conversation,
     required this.selected,
+    this.workspaceName,
     required this.onTap,
     required this.onRename,
     required this.onDelete,
@@ -416,6 +418,7 @@ class _Row extends StatefulWidget {
 
   final Conversation conversation;
   final bool selected;
+  final String? workspaceName;
   final VoidCallback onTap;
   final VoidCallback onRename;
   final VoidCallback onDelete;
@@ -467,6 +470,19 @@ class _RowState extends State<_Row> {
                         ),
                       ),
                     ),
+                    if (widget.workspaceName != null) ...[
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          widget.workspaceName!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                          ),
+                        ),
+                      ),
+                    ],
                     if (widget.conversation.turns.any((turn) => turn.running))
                       Padding(
                         padding: const EdgeInsets.only(left: 6),
@@ -479,13 +495,6 @@ class _RowState extends State<_Row> {
                           ),
                         ),
                       ),
-                    const SizedBox(width: 6),
-                    Text(
-                      _relative(widget.conversation.updatedAt),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.outline,
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -529,16 +538,6 @@ class _RowState extends State<_Row> {
       ),
     );
     if (ok == true) widget.onDelete();
-  }
-
-  String _relative(int epochMillis) {
-    if (epochMillis <= 0) return '';
-    final delta = DateTime.now().millisecondsSinceEpoch - epochMillis;
-    if (delta < 60 * 1000) return '刚刚';
-    if (delta < 60 * 60 * 1000) return '${delta ~/ 60000} 分钟';
-    if (delta < 24 * 60 * 60 * 1000) return '${delta ~/ 3600000} 小时';
-    final date = DateTime.fromMillisecondsSinceEpoch(epochMillis).toLocal();
-    return '${date.month}-${date.day}';
   }
 }
 
@@ -634,4 +633,12 @@ Future<String?> _promptName(
   final value = input.text.trim();
   input.dispose();
   return ok == true && value.isNotEmpty ? value : null;
+}
+
+String? _workspaceName(AppController controller, Conversation conversation) {
+  if (conversation.workspaceId.isEmpty) return null;
+  for (final item in controller.workspaces) {
+    if (item.id == conversation.workspaceId) return item.name;
+  }
+  return null;
 }
