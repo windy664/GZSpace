@@ -39,6 +39,7 @@ dependencies:
   intl: ^0.20.3
   ffi: ^2.2.0
   path_provider: ^2.1.7
+  gpt_markdown: ^1.4.2
 
 dev_dependencies:
   flutter_test:

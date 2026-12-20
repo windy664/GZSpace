@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_controller.dart';
@@ -491,12 +492,19 @@ class _TurnView extends StatelessWidget {
         children: [
           if (turn.running) _Running(turn: turn),
           if (turn.text.isNotEmpty)
-            SelectableText(
+            GptMarkdown(
               turn.text,
               style: theme.textTheme.bodyLarge?.copyWith(
                 height: 1.75,
                 letterSpacing: 0.1,
               ),
+              followLinkColor: true,
+              onCodeCopy: (code) {
+                Clipboard.setData(ClipboardData(text: code));
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(const SnackBar(content: Text('代码已复制')));
+              },
             ),
           if (!turn.running && turn.taskId != null)
             Padding(
@@ -638,10 +646,10 @@ class _ComposerState extends State<_Composer> {
               AnimatedContainer(
                 duration: const Duration(milliseconds: 160),
                 curve: Curves.easeOut,
-                padding: const EdgeInsets.fromLTRB(20, 18, 14, 12),
+                padding: const EdgeInsets.fromLTRB(24, 22, 20, 16),
                 decoration: BoxDecoration(
                   color: theme.colorScheme.surface,
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(28),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(
@@ -659,8 +667,8 @@ class _ComposerState extends State<_Composer> {
                       child: TextField(
                         controller: _text,
                         focusNode: _focus,
-                        minLines: 1,
-                        maxLines: 7,
+                        minLines: 2,
+                        maxLines: 8,
                         autofocus: true,
                         textInputAction: TextInputAction.newline,
                         style: theme.textTheme.titleLarge?.copyWith(
@@ -683,8 +691,9 @@ class _ComposerState extends State<_Composer> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 18),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         _RoundGhost(
                           icon: Icons.add,
@@ -707,13 +716,6 @@ class _ComposerState extends State<_Composer> {
                       ],
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Enter 发送 · Shift+Enter 换行',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.outlineVariant,
                 ),
               ),
             ],
@@ -755,17 +757,17 @@ class _RoundGhostState extends State<_RoundGhost> {
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
-            width: 36,
-            height: 36,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
               color: _hover
                   ? theme.colorScheme.surfaceContainerHigh
                   : Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: Icon(
               widget.icon,
-              size: 20,
+              size: 24,
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
@@ -807,20 +809,20 @@ class _SendButtonState extends State<_SendButton> {
         duration: const Duration(milliseconds: 110),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          width: 46,
-          height: 46,
+          width: 56,
+          height: 56,
           decoration: BoxDecoration(
             color: enabled
                 ? theme.colorScheme.onSurface
                 : Color.alphaBlend(
-                    theme.colorScheme.onSurface.withValues(alpha: 0.12),
+                    theme.colorScheme.onSurface.withValues(alpha: 0.28),
                     theme.colorScheme.surface,
                   ),
             shape: BoxShape.circle,
           ),
           child: Icon(
             Icons.arrow_upward,
-            size: 22,
+            size: 26,
             color: enabled
                 ? theme.colorScheme.surface
                 : theme.colorScheme.outline,
