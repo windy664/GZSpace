@@ -4,9 +4,9 @@
 /// 所以句柄在哪个 isolate 创建，就只能在那个 isolate 使用。这里开一个常驻
 /// worker isolate，UI 与它之间只传 JSON 字符串。
 ///
-/// 事件回调（契约 §9）：Rust 从任意后台线程调 `ru41_event_cb`，Dart 侧用
-/// `NativeCallable.listener` 接收 —— 它能被任意线程调用，但会在**创建它的
-/// isolate 的事件循环**上执行，所以回调里只做「复制字符串 + 转发」，绝不阻塞。
+/// 事件回调（契约 §9，ABI v2）：回调**不带载荷**，只做唤醒；收到后调
+/// `ru41_take_changes` 取位掩码。这样 `NativeCallable.listener` 的异步投递
+/// 不存在指针生命周期问题（v1 的带载荷回调是 use-after-free）。
 library;
 
 import 'dart:async';
@@ -122,7 +122,7 @@ class FfiTransport implements Ru41Transport {
         final raw = message['json'] as String?;
         if (raw != null) _emit(raw);
       case 'changed':
-        _emit('{"type":"changed"}');
+        _emitMask((message['mask'] as int?) ?? 0);
       case 'closed':
         _closed = true;
         final pendingClose = _pending.remove(message['id'] as int?);
@@ -137,6 +137,25 @@ class FfiTransport implements Ru41Transport {
           );
         }
         _pending.clear();
+    }
+  }
+
+  /// 把位掩码翻译成与 HTTP SSE 同构的事件类型。
+  void _emitMask(int mask) {
+    if (mask == 0) {
+      _events.add(const TransportEvent(type: 'changed'));
+      return;
+    }
+    const names = {
+      1 << 0: 'todos.changed',
+      1 << 1: 'calendar.changed',
+      1 << 2: 'tasks.changed',
+      1 << 3: 'interactions.changed',
+    };
+    for (final entry in names.entries) {
+      if (mask & entry.key != 0) {
+        _events.add(TransportEvent(type: entry.value));
+      }
     }
   }
 
@@ -251,13 +270,14 @@ typedef _CloseC = Int32 Function(Pointer<Void>);
 typedef _FreeStringC = Void Function(Pointer<Utf8>);
 typedef _SubscribeC = Int32 Function(
   Pointer<Void>,
-  Pointer<NativeFunction<Void Function(Pointer<Utf8>, Pointer<Void>)>>,
+  Pointer<NativeFunction<Void Function(Pointer<Void>)>>,
   Pointer<Void>,
   Pointer<Uint64>,
 );
 typedef _UnsubscribeC = Int32 Function(Pointer<Void>, Uint64);
+typedef _TakeChangesC = Uint32 Function(Pointer<Void>);
 
-const int _expectedAbi = 1;
+const int _expectedAbi = 2;
 
 void _workerMain(List<Object?> args) {
   final mainPort = args[0] as SendPort;
@@ -313,7 +333,7 @@ void _workerMain(List<Object?> args) {
         _SubscribeC,
         int Function(
           Pointer<Void>,
-          Pointer<NativeFunction<Void Function(Pointer<Utf8>, Pointer<Void>)>>,
+          Pointer<NativeFunction<Void Function(Pointer<Void>)>>,
           Pointer<Void>,
           Pointer<Uint64>,
         )
@@ -321,6 +341,10 @@ void _workerMain(List<Object?> args) {
   final unsubscribe = library
       .lookupFunction<_UnsubscribeC, int Function(Pointer<Void>, int)>(
         'ru41_unsubscribe',
+      );
+  final takeChanges = library
+      .lookupFunction<_TakeChangesC, int Function(Pointer<Void>)>(
+        'ru41_take_changes',
       );
 
   final handlePtr = calloc<Pointer<Void>>();
@@ -342,16 +366,14 @@ void _workerMain(List<Object?> args) {
   }
 
   // NativeCallable.listener：可被任意线程调用，回调投递到本 isolate。
-  final callback =
-      NativeCallable<Void Function(Pointer<Utf8>, Pointer<Void>)>.listener((
-        Pointer<Utf8> data,
-        Pointer<Void> _,
-      ) {
-        // ⚠️ 绝对不要读 data：listener 是异步投递，Rust 在回调返回后立即
-        // 释放了那块 CString，读它就是 use-after-free（实测 FormatException，
-        // 并会杀死 worker isolate）。契约修好前只当唤醒信号用。
-        mainPort.send(<String, Object?>{'op': 'changed'});
-      });
+  // ABI v2：回调不带载荷，只做唤醒；变化类别用 take_changes 取。
+  final callback = NativeCallable<Void Function(Pointer<Void>)>.listener((
+    Pointer<Void> _,
+  ) {
+    // 契约允许在回调内调 take_changes；它内部是原子的取走并清零。
+    final mask = takeChanges(handle);
+    mainPort.send(<String, Object?>{'op': 'changed', 'mask': mask});
+  });
   final subIdPtr = calloc<Uint64>();
   final subRc = subscribe(handle, callback.nativeFunction, nullptr, subIdPtr);
   final subId = subIdPtr.value;

@@ -26,7 +26,7 @@ void main() {
 
     final status = await transport.call('meta.status');
     expect(status, isA<Map<String, dynamic>>());
-    expect(status['abi_version'], 1);
+    expect(status['abi_version'], 2);
     expect(status['db_path'], db);
 
     final events = <String>[];
@@ -52,7 +52,7 @@ void main() {
 
     // 写操作后应收到 todos.changed（同 handle 语义）。
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    expect(events, contains('changed'));
+    expect(events, contains('todos.changed'));
 
     // 错误模型：code 稳定，不依赖 message。
     await expectLater(
