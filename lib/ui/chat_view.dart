@@ -104,6 +104,13 @@ class _Header extends StatelessWidget {
               ),
             ),
             const Spacer(),
+            if (controller.sidebarCollapsed &&
+                MediaQuery.of(context).size.width >= 880)
+              _GhostIcon(
+                icon: Icons.vertical_split_outlined,
+                tooltip: '展开侧栏',
+                onTap: controller.toggleSidebar,
+              ),
             _GhostIcon(
               icon: Icons.refresh,
               tooltip: '刷新（Ctrl/Cmd+R）',
@@ -813,8 +820,8 @@ class _SendButtonState extends State<_SendButton> {
         duration: const Duration(milliseconds: 110),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          width: 44,
-          height: 44,
+          width: 36,
+          height: 36,
           decoration: BoxDecoration(
             color: enabled
                 ? theme.colorScheme.onSurface
@@ -826,7 +833,7 @@ class _SendButtonState extends State<_SendButton> {
           ),
           child: Icon(
             Icons.arrow_upward,
-            size: 22,
+            size: 18,
             color: enabled
                 ? theme.colorScheme.surface
                 : theme.colorScheme.surfaceContainerHighest,

@@ -13,10 +13,9 @@ class ConversationList extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final active = controller.activeConversation;
-    final items = controller.conversations;
+    final items = controller.visibleConversations;
 
     return Container(
-      width: 280,
       color: theme.colorScheme.surface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -43,7 +42,8 @@ class ConversationList extends StatelessWidget {
                 _MiniIcon(icon: Icons.search, tooltip: '搜索（待接入）'),
                 _MiniIcon(
                   icon: Icons.vertical_split_outlined,
-                  tooltip: '收起侧栏（待接入）',
+                  tooltip: '收起侧栏',
+                  onTap: controller.toggleSidebar,
                 ),
               ],
             ),
@@ -58,7 +58,44 @@ class ConversationList extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 6),
+            padding: const EdgeInsets.fromLTRB(18, 16, 10, 4),
+            child: Row(
+              children: [
+                Text(
+                  '工作区',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+                const Spacer(),
+                Tooltip(
+                  message: '新建工作区',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => _addWorkspace(context, controller),
+                    child: const Padding(
+                      padding: EdgeInsets.all(4),
+                      child: Icon(Icons.add, size: 14),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          _WorkspaceRow(
+            label: '全部',
+            selected: controller.workspaceId.isEmpty,
+            onTap: () => controller.selectWorkspace(''),
+          ),
+          for (final workspace in controller.workspaces)
+            _WorkspaceRow(
+              label: workspace.name,
+              selected: controller.workspaceId == workspace.id,
+              onTap: () => controller.selectWorkspace(workspace.id),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 6),
             child: Text(
               '最近',
               style: theme.textTheme.labelSmall?.copyWith(
@@ -90,22 +127,134 @@ class ConversationList extends StatelessWidget {
 }
 
 class _MiniIcon extends StatelessWidget {
-  const _MiniIcon({required this.icon, required this.tooltip});
+  const _MiniIcon({required this.icon, required this.tooltip, this.onTap});
 
   final IconData icon;
   final String tooltip;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final child = Padding(
+      padding: const EdgeInsets.all(7),
+      child: Icon(icon, size: 17, color: theme.colorScheme.onSurfaceVariant),
+    );
     return Tooltip(
       message: tooltip,
-      child: Padding(
-        padding: const EdgeInsets.all(7),
-        child: Icon(icon, size: 17, color: theme.colorScheme.onSurfaceVariant),
+      child: onTap == null
+          ? child
+          : InkWell(
+              borderRadius: BorderRadius.circular(7),
+              onTap: onTap,
+              child: child,
+            ),
+    );
+  }
+}
+
+/// 工作区行：像 Codex 的 Project 一样是文件夹条目。
+class _WorkspaceRow extends StatefulWidget {
+  const _WorkspaceRow({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_WorkspaceRow> createState() => _WorkspaceRowState();
+}
+
+class _WorkspaceRowState extends State<_WorkspaceRow> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: widget.selected
+                ? theme.colorScheme.surfaceContainerHigh
+                : _hover
+                ? theme.colorScheme.surfaceContainer
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.folder_outlined,
+                size: 15,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: widget.selected
+                        ? FontWeight.w600
+                        : FontWeight.w400,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
+}
+
+Future<void> _addWorkspace(
+  BuildContext context,
+  AppController controller,
+) async {
+  final input = TextEditingController();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('新建工作区'),
+      content: TextField(
+        controller: input,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: '名称',
+          hintText: '例如：期末复习',
+          border: OutlineInputBorder(),
+        ),
+        onSubmitted: (_) => Navigator.of(context).pop(true),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('创建'),
+        ),
+      ],
+    ),
+  );
+  if (ok == true) controller.addWorkspace(input.text);
+  input.dispose();
 }
 
 class _ActionTile extends StatefulWidget {

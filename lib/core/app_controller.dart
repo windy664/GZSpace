@@ -56,6 +56,29 @@ class AppController extends ChangeNotifier {
   /// 本机使用者身份（仅展示）。
   UserProfile? profile;
 
+  /// 侧栏宽度（可拖拽）与收起状态。
+  double sidebarWidth = 280;
+  bool sidebarCollapsed = false;
+
+  /// 工作区（Codex 的 Project）。
+  List<Workspace> workspaces = [];
+  String workspaceId = '';
+
+  Workspace? get workspace {
+    for (final item in workspaces) {
+      if (item.id == workspaceId) return item;
+    }
+    return null;
+  }
+
+  /// 当前工作区下的会话（空工作区 = 全部）。
+  List<Conversation> get visibleConversations {
+    if (workspaceId.isEmpty) return conversations;
+    return conversations
+        .where((item) => item.workspaceId == workspaceId)
+        .toList();
+  }
+
   Timer? _chatPoll;
   Timer? _persist;
 
@@ -112,6 +135,7 @@ class AppController extends ChangeNotifier {
       }
     }
     profile = await _store.loadProfile();
+    await _restoreUi();
     if (conversations.isEmpty) {
       final first = Conversation(
         id: _newId(),
@@ -137,6 +161,60 @@ class AppController extends ChangeNotifier {
     return conversation;
   }
 
+  Future<void> _restoreUi() async {
+    final ui = await _store.loadUi();
+    if (ui != null) {
+      sidebarWidth = ui.sidebarWidth.clamp(220, 420);
+      sidebarCollapsed = ui.sidebarCollapsed;
+      workspaceId = ui.workspaceId;
+      workspaces = [...ui.workspaces];
+    }
+    if (workspaces.isEmpty) {
+      workspaces = [const Workspace(id: 'default', name: '默认')];
+    }
+    if (workspaceId.isNotEmpty &&
+        !workspaces.any((item) => item.id == workspaceId)) {
+      workspaceId = '';
+    }
+  }
+
+  void _persistUi() {
+    _store.saveUi(
+      UiState(
+        sidebarWidth: sidebarWidth,
+        sidebarCollapsed: sidebarCollapsed,
+        workspaceId: workspaceId,
+        workspaces: workspaces,
+      ),
+    );
+  }
+
+  void setSidebarWidth(double width) {
+    sidebarWidth = width.clamp(220, 420);
+    _persistUi();
+    notifyListeners();
+  }
+
+  void toggleSidebar() {
+    sidebarCollapsed = !sidebarCollapsed;
+    _persistUi();
+    notifyListeners();
+  }
+
+  void selectWorkspace(String id) {
+    workspaceId = workspaceId == id ? '' : id;
+    _persistUi();
+    notifyListeners();
+  }
+
+  void addWorkspace(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+    workspaces = [...workspaces, Workspace(id: _newId(), name: trimmed)];
+    _persistUi();
+    notifyListeners();
+  }
+
   String _newId() =>
       'c${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
 
@@ -146,6 +224,7 @@ class AppController extends ChangeNotifier {
       id: _newId(),
       turns: [],
       updatedAt: DateTime.now().millisecondsSinceEpoch,
+      workspaceId: workspaceId,
     );
     conversations.insert(0, conversation);
     _activeId = conversation.id;

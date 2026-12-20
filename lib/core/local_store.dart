@@ -58,6 +58,22 @@ class LocalStore {
     }
   }
 
+  Future<UiState?> loadUi() async {
+    final raw = await _read('ui.json');
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final json = jsonDecode(raw);
+      if (json is! Map<String, dynamic>) return null;
+      return UiState.fromJson(json);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveUi(UiState state) async {
+    await _write('ui.json', jsonEncode(state.toJson()));
+  }
+
   Future<void> _write(String name, String data) async {
     try {
       final file = File('${(await _dir()).path}/$name');
@@ -151,12 +167,14 @@ Map<String, dynamic> conversationToJson(Conversation conversation) => {
   'id': conversation.id,
   'title': conversation.title,
   'updated_at': conversation.updatedAt,
+  'workspace_id': conversation.workspaceId,
   'turns': conversation.turns.take(200).map(chatTurnToJson).toList(),
 };
 
 Conversation conversationFromJson(Map<String, dynamic> json) => Conversation(
   id: json['id'] as String? ?? '',
   title: json['title'] as String? ?? '',
+  workspaceId: json['workspace_id'] as String? ?? '',
   updatedAt: (json['updated_at'] as num?)?.toInt() ?? 0,
   turns:
       (json['turns'] as List?)
@@ -165,3 +183,37 @@ Conversation conversationFromJson(Map<String, dynamic> json) => Conversation(
           .toList() ??
       [],
 );
+
+/// 界面状态（侧栏宽度、收起、当前工作区、工作区列表）。
+class UiState {
+  const UiState({
+    this.sidebarWidth = 280,
+    this.sidebarCollapsed = false,
+    this.workspaceId = '',
+    this.workspaces = const [],
+  });
+
+  final double sidebarWidth;
+  final bool sidebarCollapsed;
+  final String workspaceId;
+  final List<Workspace> workspaces;
+
+  Map<String, dynamic> toJson() => {
+    'sidebar_width': sidebarWidth,
+    'sidebar_collapsed': sidebarCollapsed,
+    'workspace_id': workspaceId,
+    'workspaces': workspaces.map((item) => item.toJson()).toList(),
+  };
+
+  factory UiState.fromJson(Map<String, dynamic> json) => UiState(
+    sidebarWidth: (json['sidebar_width'] as num?)?.toDouble() ?? 280,
+    sidebarCollapsed: json['sidebar_collapsed'] as bool? ?? false,
+    workspaceId: json['workspace_id'] as String? ?? '',
+    workspaces:
+        (json['workspaces'] as List?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(Workspace.fromJson)
+            .toList() ??
+        const [],
+  );
+}

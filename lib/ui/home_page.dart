@@ -30,16 +30,7 @@ class _HomePageState extends State<HomePage> {
       builder: (context, _) {
         final today = controller.todos?.today.length ?? 0;
         final pages = <Widget>[
-          Row(
-            children: [
-              ConversationList(controller: controller),
-              VerticalDivider(
-                width: 1,
-                color: Theme.of(context).colorScheme.outlineVariant,
-              ),
-              Expanded(child: ChatView(controller: controller)),
-            ],
-          ),
+          ChatView(controller: controller),
           ScheduleView(controller: controller),
           TasksView(controller: controller),
           LogsView(controller: controller),
@@ -48,6 +39,7 @@ class _HomePageState extends State<HomePage> {
         final body = LayoutBuilder(
           builder: (context, constraints) {
             if (constraints.maxWidth >= 880) {
+              final showSidebar = _index == 0 && !controller.sidebarCollapsed;
               return Scaffold(
                 body: Row(
                   children: [
@@ -56,6 +48,13 @@ class _HomePageState extends State<HomePage> {
                       index: _index,
                       onSelect: (value) => setState(() => _index = value),
                     ),
+                    if (showSidebar) ...[
+                      SizedBox(
+                        width: controller.sidebarWidth,
+                        child: ConversationList(controller: controller),
+                      ),
+                      _SidebarHandle(controller: controller),
+                    ],
                     Expanded(child: pages[_index]),
                   ],
                 ),
@@ -112,6 +111,44 @@ class _HomePageState extends State<HomePage> {
           child: Focus(autofocus: true, child: body),
         );
       },
+    );
+  }
+}
+
+/// 侧栏拖拽手柄：横向拖动改宽度，双击复位。
+class _SidebarHandle extends StatefulWidget {
+  const _SidebarHandle({required this.controller});
+
+  final AppController controller;
+
+  @override
+  State<_SidebarHandle> createState() => _SidebarHandleState();
+}
+
+class _SidebarHandleState extends State<_SidebarHandle> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeColumn,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragUpdate: (details) => widget.controller.setSidebarWidth(
+          widget.controller.sidebarWidth + details.delta.dx,
+        ),
+        onDoubleTap: () => widget.controller.setSidebarWidth(280),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          width: 7,
+          color: _hover
+              ? theme.colorScheme.primary.withValues(alpha: 0.18)
+              : theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
+        ),
+      ),
     );
   }
 }

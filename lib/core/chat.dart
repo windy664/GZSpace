@@ -7,6 +7,21 @@ import 'models.dart';
 
 enum ChatRole { user, assistant }
 
+/// 工作区：会话的归属（Codex 的 Project）。
+class Workspace {
+  const Workspace({required this.id, required this.name});
+
+  final String id;
+  final String name;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+
+  factory Workspace.fromJson(Map<String, dynamic> json) => Workspace(
+    id: json['id'] as String? ?? '',
+    name: json['name'] as String? ?? '默认',
+  );
+}
+
 /// 一个会话（Codex 的 thread）。
 ///
 /// 标题取第一条用户消息的前 28 个字；空会话显示「新对话」。
@@ -16,10 +31,14 @@ class Conversation {
     required this.turns,
     required this.updatedAt,
     this.title = '',
+    this.workspaceId = '',
   });
 
   final String id;
   String title;
+
+  /// 所属工作区；空串表示未归类。
+  String workspaceId;
   final List<ChatTurn> turns;
   int updatedAt;
 
