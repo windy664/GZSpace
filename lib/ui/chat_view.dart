@@ -4,9 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_controller.dart';
 import '../core/chat.dart';
 import '../core/models.dart';
-import 'widgets.dart';
 
-/// 首页：对话。样式对齐 Codex —— 极简、无气泡堆叠、输入框常驻底部。
+/// 首页：对话。视觉对齐 Codex —— 内容列收窄、留白优先、输入框像一张浮起的卡片。
 class ChatView extends StatefulWidget {
   const ChatView({super.key, required this.controller});
 
@@ -33,12 +32,11 @@ class _ChatViewState extends State<ChatView> {
   }
 
   void _onChanged() {
-    // 新回合或状态变化后滚到底部。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) return;
       _scroll.animateTo(
         _scroll.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 180),
+        duration: const Duration(milliseconds: 200),
         curve: Curves.easeOut,
       );
     });
@@ -47,48 +45,25 @@ class _ChatViewState extends State<ChatView> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    final turns = controller.chat;
+    final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 20,
-        title: Row(
-          children: [
-            const Text('GZSpace'),
-            const SizedBox(width: 12),
-            Text(
-              controller.endpoint,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: '刷新',
-            onPressed: controller.refreshAll,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
+      backgroundColor: theme.colorScheme.surface,
       body: Column(
         children: [
+          _Header(controller: controller),
           if (controller.lastError != null)
-            ErrorBanner(
-              message: controller.lastError!,
-              onRetry: controller.refreshAll,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: _ErrorLine(
+                message: controller.lastError!,
+                onRetry: controller.refreshAll,
+              ),
             ),
           Expanded(
-            child: turns.isEmpty
-                ? _EmptyState(onPick: controller.sendChat)
-                : ListView.builder(
-                    controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-                    itemCount: turns.length,
-                    itemBuilder: (context, index) =>
-                        _TurnView(turn: turns[index]),
-                  ),
+            child: controller.chat.isEmpty
+                ? _Empty(onPick: controller.sendChat)
+                : _Turns(turns: controller.chat, scroll: _scroll),
           ),
           _Composer(controller: controller),
         ],
@@ -97,55 +72,240 @@ class _ChatViewState extends State<ChatView> {
   }
 }
 
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.onPick});
+class _Header extends StatelessWidget {
+  const _Header({required this.controller});
+
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      height: 52,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Row(
+          children: [
+            Text(
+              '对话',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 10),
+            _Pill(
+              text: controller.isFfi ? '本机核心' : '服务端',
+              tooltip: controller.endpoint,
+            ),
+            const Spacer(),
+            if (controller.chat.isNotEmpty)
+              TextButton.icon(
+                onPressed: controller.clearChat,
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('新对话'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({required this.text, this.tooltip});
+
+  final String text;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final child = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        text,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+    return tooltip == null ? child : Tooltip(message: tooltip!, child: child);
+  }
+}
+
+class _ErrorLine extends StatelessWidget {
+  const _ErrorLine({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.errorContainer.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline, size: 16, color: theme.colorScheme.error),
+          const SizedBox(width: 8),
+          Expanded(child: Text(message, style: theme.textTheme.bodySmall)),
+          TextButton(onPressed: onRetry, child: const Text('重试')),
+        ],
+      ),
+    );
+  }
+}
+
+class _Empty extends StatelessWidget {
+  const _Empty({required this.onPick});
 
   final void Function(String) onPick;
 
   static const _suggestions = [
-    '今天的课和截止事项有哪些？',
-    '帮我看看这个周末有什么值得报名的比赛',
-    '宿舍电费还剩多少，够不够用一周？',
-    '把这条想法记下来：',
+    ('今天的课和截止事项有哪些？', '课表与 DDL'),
+    ('这个周末有什么值得报名的比赛？', '机会发现'),
+    ('宿舍电费还剩多少，够用一周吗？', '生活'),
+    ('下午三点提醒我去取快递', '提醒'),
   ];
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('有什么要我做的？', style: theme.textTheme.headlineSmall),
+              const SizedBox(height: 24),
+              Text(
+                '今天想做什么？',
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.4,
+                ),
+              ),
               const SizedBox(height: 8),
               Text(
-                '直接说目标就行，写清楚交付物和截止时间会更准。',
+                '说清目标和交付物就行，剩下的交给 Ru41。',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 24),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final text in _suggestions)
-                    ActionChip(
-                      label: Text(text),
-                      onPressed: () => onPick(text),
-                      side: BorderSide(color: theme.colorScheme.outlineVariant),
-                    ),
-                ],
-              ),
+              const SizedBox(height: 28),
+              for (final (prompt, hint) in _suggestions)
+                _Suggestion(
+                  prompt: prompt,
+                  hint: hint,
+                  onTap: () => onPick(prompt),
+                ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _Suggestion extends StatefulWidget {
+  const _Suggestion({
+    required this.prompt,
+    required this.hint,
+    required this.onTap,
+  });
+
+  final String prompt;
+  final String hint;
+  final VoidCallback onTap;
+
+  @override
+  State<_Suggestion> createState() => _SuggestionState();
+}
+
+class _SuggestionState extends State<_Suggestion> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Material(
+          color: _hover
+              ? theme.colorScheme.surfaceContainerHigh
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: widget.onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.prompt,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    widget.hint,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    Icons.arrow_forward,
+                    size: 14,
+                    color: theme.colorScheme.outline,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Turns extends StatelessWidget {
+  const _Turns({required this.turns, required this.scroll});
+
+  final List<ChatTurn> turns;
+  final ScrollController scroll;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.builder(
+      controller: scroll,
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+      itemCount: turns.length,
+      itemBuilder: (context, index) {
+        final child = _TurnView(turn: turns[index]);
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: child,
+          ),
+        );
+      },
     );
   }
 }
@@ -158,97 +318,84 @@ class _TurnView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isUser = turn.role == ChatRole.user;
 
-    if (isUser) {
-      return Align(
-        alignment: Alignment.centerRight,
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 20, left: 80),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.primaryContainer,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: SelectableText(
-            turn.text,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onPrimaryContainer,
+    if (turn.role == ChatRole.user) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 18),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 460),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: SelectableText(
+              turn.text,
+              style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
             ),
           ),
         ),
       );
     }
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 24, right: 40),
-      child: Row(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 26),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Codex 风格的左侧竖条：只表示「这是助手的回合」。
-          Container(
-            width: 2,
-            height: 20,
-            margin: const EdgeInsets.only(top: 4, right: 12),
-            color: turn.failed
-                ? theme.colorScheme.error
-                : theme.colorScheme.primary,
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (turn.running) _RunningLine(turn: turn),
-                if (turn.text.isNotEmpty)
-                  SelectableText(
-                    turn.text,
-                    style: theme.textTheme.bodyMedium?.copyWith(height: 1.55),
-                  ),
-                if (!turn.running && turn.taskId != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      '#${turn.taskId} · ${turn.status?.label ?? ''}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-              ],
+          if (turn.running) _Running(turn: turn),
+          if (turn.text.isNotEmpty)
+            SelectableText(
+              turn.text,
+              style: theme.textTheme.bodyMedium?.copyWith(height: 1.65),
             ),
-          ),
+          if (!turn.running && turn.taskId != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '#${turn.taskId} · ${turn.status?.label ?? ''}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-class _RunningLine extends StatelessWidget {
-  const _RunningLine({required this.turn});
+class _Running extends StatelessWidget {
+  const _Running({required this.turn});
 
   final ChatTurn turn;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      children: [
-        SizedBox.square(
-          dimension: 12,
-          child: CircularProgressIndicator(
-            strokeWidth: 1.6,
-            color: theme.colorScheme.primary,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 11,
+            child: CircularProgressIndicator(
+              strokeWidth: 1.5,
+              color: theme.colorScheme.primary,
+            ),
           ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          turn.status == TaskStatus.queued ? '排队中…' : '运行中…',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+          const SizedBox(width: 8),
+          Text(
+            turn.status == TaskStatus.queued ? '排队中' : '运行中',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -287,8 +434,7 @@ class _ComposerState extends State<_Composer> {
         event.logicalKey == LogicalKeyboardKey.enter ||
         event.logicalKey == LogicalKeyboardKey.numpadEnter;
     if (!isEnter) return KeyEventResult.ignored;
-    final shift = HardwareKeyboard.instance.isShiftPressed;
-    if (shift) return KeyEventResult.ignored; // Shift+Enter 换行
+    if (HardwareKeyboard.instance.isShiftPressed) return KeyEventResult.ignored;
     _send();
     return KeyEventResult.handled;
   }
@@ -297,69 +443,78 @@ class _ComposerState extends State<_Composer> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final engine = widget.controller.engineActive;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
-      child: Column(
-        children: [
-          if (engine == false)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.info_outline,
-                    size: 14,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '本机没有执行器，消息会排队等待',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 4, 24, 22),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: Column(
+            children: [
+              Container(
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: theme.colorScheme.outlineVariant),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.03),
+                      blurRadius: 12,
+                      offset: const Offset(0, 2),
                     ),
-                  ),
-                ],
-              ),
-            ),
-          Container(
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: theme.colorScheme.outlineVariant),
-            ),
-            padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: Focus(
-                    onKeyEvent: _onKey,
-                    child: TextField(
-                      controller: _text,
-                      focusNode: _focus,
-                      minLines: 1,
-                      maxLines: 6,
-                      autofocus: true,
-                      textInputAction: TextInputAction.newline,
-                      decoration: const InputDecoration(
-                        hintText: '给 Ru41 说点什么…（Enter 发送，Shift+Enter 换行）',
-                        border: InputBorder.none,
-                        isCollapsed: true,
-                        contentPadding: EdgeInsets.symmetric(vertical: 6),
+                  ],
+                ),
+                padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
+                child: Column(
+                  children: [
+                    Focus(
+                      onKeyEvent: _onKey,
+                      child: TextField(
+                        controller: _text,
+                        focusNode: _focus,
+                        minLines: 1,
+                        maxLines: 6,
+                        autofocus: true,
+                        textInputAction: TextInputAction.newline,
+                        style: theme.textTheme.bodyMedium,
+                        decoration: const InputDecoration(
+                          hintText: '给 Ru41 说点什么…',
+                          border: InputBorder.none,
+                          isCollapsed: true,
+                          contentPadding: EdgeInsets.symmetric(vertical: 6),
+                        ),
                       ),
                     ),
-                  ),
+                    Row(
+                      children: [
+                        if (engine == false)
+                          Text(
+                            '本机没有执行器，消息会排队',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        const Spacer(),
+                        IconButton.filled(
+                          onPressed: _send,
+                          tooltip: '发送（Enter）',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.arrow_upward, size: 18),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  onPressed: _send,
-                  tooltip: '发送',
-                  icon: const Icon(Icons.arrow_upward, size: 20),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Enter 发送 · Shift+Enter 换行',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

@@ -4,11 +4,11 @@ import '../core/app_controller.dart';
 import 'chat_view.dart';
 import 'events_view.dart';
 import 'interactions_view.dart';
+import 'side_bar.dart';
 import 'tasks_view.dart';
 import 'todos_view.dart';
 
-/// 主界面。宽屏用 NavigationRail，窄屏用 NavigationBar —— 同一份内容，
-/// 只换导航外壳。
+/// 外壳：宽屏左侧导航栏，窄屏底部导航。
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.controller});
 
@@ -24,13 +24,9 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        final pendingCount = controller.interactions
-            .where((item) => item.pending && !item.expired)
-            .length;
         final pages = <Widget>[
           ChatView(controller: controller),
           TodosView(controller: controller),
@@ -38,60 +34,21 @@ class _HomePageState extends State<HomePage> {
           InteractionsView(controller: controller),
           EventsView(controller: controller),
         ];
+        final pending = controller.interactions
+            .where((item) => item.pending && !item.expired)
+            .length;
 
         return LayoutBuilder(
           builder: (context, constraints) {
-            final wide = constraints.maxWidth >= 720;
-            if (wide) {
+            if (constraints.maxWidth >= 880) {
               return Scaffold(
                 body: Row(
                   children: [
-                    NavigationRail(
-                      selectedIndex: _index,
-                      onDestinationSelected: (value) =>
-                          setState(() => _index = value),
-                      labelType: NavigationRailLabelType.all,
-                      leading: const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 16),
-                        child: Icon(Icons.hub_outlined, size: 28),
-                      ),
-                      trailing: _ConnectionStatus(
-                        online: controller.eventsOnline,
-                        endpoint: controller.endpoint,
-                        onRefresh: controller.refreshAll,
-                      ),
-                      destinations: [
-                        const NavigationRailDestination(
-                          icon: Icon(Icons.forum_outlined),
-                          selectedIcon: Icon(Icons.forum),
-                          label: Text('对话'),
-                        ),
-                        const NavigationRailDestination(
-                          icon: Icon(Icons.checklist_outlined),
-                          selectedIcon: Icon(Icons.checklist),
-                          label: Text('待办'),
-                        ),
-                        const NavigationRailDestination(
-                          icon: Icon(Icons.task_alt_outlined),
-                          selectedIcon: Icon(Icons.task_alt),
-                          label: Text('任务'),
-                        ),
-                        NavigationRailDestination(
-                          icon: _badged(
-                            Icons.pan_tool_alt_outlined,
-                            pendingCount,
-                          ),
-                          selectedIcon: const Icon(Icons.pan_tool_alt),
-                          label: const Text('审批'),
-                        ),
-                        const NavigationRailDestination(
-                          icon: Icon(Icons.bolt_outlined),
-                          selectedIcon: Icon(Icons.bolt),
-                          label: Text('事件'),
-                        ),
-                      ],
+                    SideBar(
+                      controller: controller,
+                      index: _index,
+                      onSelect: (value) => setState(() => _index = value),
                     ),
-                    const VerticalDivider(width: 1),
                     Expanded(child: pages[_index]),
                   ],
                 ),
@@ -120,7 +77,11 @@ class _HomePageState extends State<HomePage> {
                     label: '任务',
                   ),
                   NavigationDestination(
-                    icon: _badged(Icons.pan_tool_alt_outlined, pendingCount),
+                    icon: Badge(
+                      isLabelVisible: pending > 0,
+                      label: Text('$pending'),
+                      child: const Icon(Icons.pan_tool_alt_outlined),
+                    ),
                     selectedIcon: const Icon(Icons.pan_tool_alt),
                     label: '审批',
                   ),
@@ -137,47 +98,29 @@ class _HomePageState extends State<HomePage> {
       },
     );
   }
-
-  Widget _badged(IconData icon, int count) => Badge(
-    isLabelVisible: count > 0,
-    label: Text('$count'),
-    child: Icon(icon),
-  );
 }
 
-class _ConnectionStatus extends StatelessWidget {
-  const _ConnectionStatus({
-    required this.online,
-    required this.endpoint,
-    required this.onRefresh,
-  });
+/// 供其他页面复用的空态图标（保持视觉一致）。
+class EmptyMark extends StatelessWidget {
+  const EmptyMark({super.key, required this.icon, required this.text});
 
-  final bool online;
-  final String endpoint;
-  final VoidCallback onRefresh;
+  final IconData icon;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+    return Center(
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Tooltip(
-            message: '$endpoint\n${online ? '事件流在线' : '事件流未连接'}',
-            child: Icon(
-              online ? Icons.circle : Icons.circle_outlined,
-              size: 12,
-              color: online
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.outline,
+          Icon(icon, size: 28, color: theme.colorScheme.outline),
+          const SizedBox(height: 10),
+          Text(
+            text,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
-          ),
-          const SizedBox(height: 8),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: onRefresh,
-            icon: const Icon(Icons.refresh, size: 20),
           ),
         ],
       ),

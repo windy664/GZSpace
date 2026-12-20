@@ -45,6 +45,10 @@ UI 与它之间只传 JSON 字符串。
 
 五端构建由 GitHub Actions 完成（`.github/workflows/ci.yml`）。
 
+## 设计文档
+
+- [前端设计（布局/交互/数据层/决策记录）](docs/frontend-design.md)
+
 ## 结构
 
 ```

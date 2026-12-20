@@ -1,0 +1,125 @@
+/// 本地持久化：对话记录与用户身份。
+///
+/// 为什么在前端存：Ru41 的 `tasks.list` 不含原始 prompt，没有聊天历史接口，
+/// 所以跨设备/跨重启的历史暂时只能靠本地。后端补上 `prompt` 字段或
+/// `GET /api/v1/chat` 后，这里可以退化成离线缓存。
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+
+import 'chat.dart';
+import 'models.dart';
+
+/// 本机使用者身份。目前只用于界面展示，不做鉴权。
+class UserProfile {
+  const UserProfile({required this.name, this.studentId = ''});
+
+  final String name;
+  final String studentId;
+
+  bool get isEmpty => name.trim().isEmpty;
+
+  String get initial {
+    final trimmed = name.trim();
+    return trimmed.isEmpty ? '?' : trimmed.substring(0, 1);
+  }
+
+  Map<String, dynamic> toJson() => {'name': name, 'student_id': studentId};
+
+  factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
+    name: json['name'] as String? ?? '',
+    studentId: json['student_id'] as String? ?? '',
+  );
+}
+
+class LocalStore {
+  LocalStore({this.root});
+
+  final Directory? root;
+
+  Future<Directory> _dir() async {
+    final base = root ?? await getApplicationSupportDirectory();
+    if (!await base.exists()) {
+      await base.create(recursive: true);
+    }
+    return base;
+  }
+
+  Future<String?> _read(String name) async {
+    try {
+      final file = File('${(await _dir()).path}/$name');
+      if (!await file.exists()) return null;
+      return await file.readAsString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _write(String name, String data) async {
+    try {
+      final file = File('${(await _dir()).path}/$name');
+      await file.writeAsString(data, flush: true);
+    } catch (_) {
+      // 本地存储失败不该影响主流程；界面上的数据仍然可用。
+    }
+  }
+
+  Future<List<ChatTurn>> loadChat() async {
+    final raw = await _read('chat.json');
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw);
+      if (list is! List) return [];
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(chatTurnFromJson)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveChat(List<ChatTurn> turns) async {
+    // 只留最近 200 轮，避免文件无限增长。
+    final tail = turns.length > 200 ? turns.sublist(turns.length - 200) : turns;
+    await _write('chat.json', jsonEncode(tail.map(chatTurnToJson).toList()));
+  }
+
+  Future<UserProfile?> loadProfile() async {
+    final raw = await _read('profile.json');
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final json = jsonDecode(raw);
+      if (json is! Map<String, dynamic>) return null;
+      final profile = UserProfile.fromJson(json);
+      return profile.isEmpty ? null : profile;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveProfile(UserProfile profile) async {
+    await _write('profile.json', jsonEncode(profile.toJson()));
+  }
+}
+
+Map<String, dynamic> chatTurnToJson(ChatTurn turn) => {
+  'role': turn.role.name,
+  'text': turn.text,
+  'at': turn.at,
+  'task_id': turn.taskId,
+  'status': turn.status?.name,
+};
+
+ChatTurn chatTurnFromJson(Map<String, dynamic> json) => ChatTurn(
+  role: json['role'] == 'user' ? ChatRole.user : ChatRole.assistant,
+  text: json['text'] as String? ?? '',
+  at: (json['at'] as num?)?.toInt() ?? 0,
+  taskId: (json['task_id'] as num?)?.toInt(),
+  status: json['status'] == null
+      ? null
+      : TaskStatus.parse(json['status'] as String?),
+);

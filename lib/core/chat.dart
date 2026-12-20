@@ -7,6 +7,36 @@ import 'models.dart';
 
 enum ChatRole { user, assistant }
 
+/// 一个会话（Codex 的 thread）。
+///
+/// 标题取第一条用户消息的前 28 个字；空会话显示「新对话」。
+class Conversation {
+  Conversation({
+    required this.id,
+    required this.turns,
+    required this.updatedAt,
+    this.title = '',
+  });
+
+  final String id;
+  String title;
+  final List<ChatTurn> turns;
+  int updatedAt;
+
+  bool get isEmpty => turns.isEmpty;
+
+  String get displayTitle {
+    if (title.trim().isNotEmpty) return title;
+    for (final turn in turns) {
+      if (turn.role == ChatRole.user && turn.text.trim().isNotEmpty) {
+        final text = turn.text.trim();
+        return text.length <= 28 ? text : '${text.substring(0, 28)}…';
+      }
+    }
+    return '新对话';
+  }
+}
+
 class ChatTurn {
   ChatTurn({
     required this.role,

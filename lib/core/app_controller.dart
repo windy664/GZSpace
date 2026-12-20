@@ -12,12 +12,16 @@ import 'chat.dart';
 import 'config.dart';
 import 'ffi_transport.dart';
 import 'http_transport.dart';
+import 'local_store.dart';
 import 'models.dart';
 import 'models_local.dart';
 import 'transport.dart';
 
 class AppController extends ChangeNotifier {
-  AppController([this._transport]);
+  AppController([this._transport, LocalStore? store])
+    : _store = store ?? LocalStore();
+
+  final LocalStore _store;
 
   Ru41Transport? _transport;
   Ru41Transport? get transport => _transport;
@@ -34,10 +38,14 @@ class AppController extends ChangeNotifier {
   TodoOverview? todos;
   MetaStatus? meta;
 
-  /// 对话记录（仅内存，见 chat.dart 顶部说明）。
+  /// 对话记录：本地持久化（后端暂无聊天历史接口）。
   final List<ChatTurn> chat = [];
 
+  /// 本机使用者身份（仅展示）。
+  UserProfile? profile;
+
   Timer? _chatPoll;
+  Timer? _persist;
 
   /// 事件流是否在线。HTTP 的 SSE 会显示；FFI 恒为 true（进程内）。
   bool eventsOnline = false;
@@ -55,6 +63,7 @@ class AppController extends ChangeNotifier {
       interactions.any((item) => item.pending && !item.expired);
 
   Future<void> bootstrap() async {
+    await _restoreLocal();
     try {
       _transport ??= await _createTransport();
       await refreshAll();
@@ -68,6 +77,30 @@ class AppController extends ChangeNotifier {
       booting = false;
       notifyListeners();
     }
+  }
+
+  /// 读本地存档：对话与身份。失败不影响连接。
+  Future<void> _restoreLocal() async {
+    final turns = await _store.loadChat();
+    if (turns.isNotEmpty) chat.addAll(turns);
+    profile = await _store.loadProfile();
+  }
+
+  /// 对话变化后延迟落盘，避免每条流式更新都写文件。
+  void _schedulePersist() {
+    _persist?.cancel();
+    _persist = Timer(const Duration(milliseconds: 400), () {
+      _store.saveChat(chat);
+    });
+  }
+
+  Future<void> saveProfile({
+    required String name,
+    String studentId = '',
+  }) async {
+    profile = UserProfile(name: name, studentId: studentId);
+    await _store.saveProfile(profile!);
+    notifyListeners();
   }
 
   Future<Ru41Transport> _createTransport() async {
@@ -268,6 +301,7 @@ class AppController extends ChangeNotifier {
           );
         }
         _ensureChatPolling();
+        _schedulePersist();
       }
     } on TransportException catch (error) {
       pending
@@ -275,6 +309,14 @@ class AppController extends ChangeNotifier {
         ..text = _describe(error);
       lastError = _describe(error);
     }
+    _schedulePersist();
+    notifyListeners();
+  }
+
+  /// 清空当前对话（仅内存）。
+  void clearChat() {
+    chat.clear();
+    _store.saveChat(chat);
     notifyListeners();
   }
 
@@ -317,8 +359,10 @@ class AppController extends ChangeNotifier {
       );
       changed = true;
     }
-    if (changed && !(_chatPoll?.isActive ?? false)) _ensureChatPolling();
-    if (changed) return;
+    if (changed) {
+      _schedulePersist();
+      if (!(_chatPoll?.isActive ?? false)) _ensureChatPolling();
+    }
   }
 
   Future<bool> reply(String id, dynamic response) async {
@@ -439,6 +483,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _persist?.cancel();
     _chatPoll?.cancel();
     _eventSub?.cancel();
     _transport?.dispose();

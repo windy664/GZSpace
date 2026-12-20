@@ -36,20 +36,8 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
       title: 'GZSpace',
       debugShowCheckedModeBanner: false,
       // 默认白天模式（不跟随系统），夜间主题留着备用。
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: seed,
-          brightness: Brightness.light,
-        ),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: seed,
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
+      theme: _buildTheme(seed, Brightness.light),
+      darkTheme: _buildTheme(seed, Brightness.dark),
       themeMode: ThemeMode.light,
       home: ListenableBuilder(
         listenable: widget.controller,
@@ -64,4 +52,35 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
       ),
     );
   }
+}
+
+/// 统一的视觉语言：AppBar 无阴影、分隔线很浅、标题偏小 —— 让内容本身吸引注意。
+ThemeData _buildTheme(Color seed, Brightness brightness) {
+  final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
+  final base = ThemeData(colorScheme: scheme, useMaterial3: true);
+  return base.copyWith(
+    scaffoldBackgroundColor: scheme.surface,
+    appBarTheme: AppBarTheme(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      toolbarHeight: 52,
+      centerTitle: false,
+      titleTextStyle: base.textTheme.titleSmall?.copyWith(
+        fontWeight: FontWeight.w600,
+        color: scheme.onSurface,
+      ),
+    ),
+    dividerTheme: DividerThemeData(
+      color: scheme.outlineVariant,
+      thickness: 1,
+      space: 1,
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: scheme.inverseSurface,
+      contentTextStyle: TextStyle(color: scheme.onInverseSurface),
+    ),
+  );
 }
