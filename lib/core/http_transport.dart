@@ -52,8 +52,16 @@ class HttpTransport implements Ru41Transport {
       request.headers['content-type'] = 'application/json';
       request.body = jsonEncode(body);
     }
-    final streamed = await _client.send(request);
-    final response = await http.Response.fromStream(streamed);
+    final http.Response response;
+    try {
+      final streamed = await _client.send(request);
+      response = await http.Response.fromStream(streamed);
+    } on TransportException {
+      rethrow;
+    } catch (error) {
+      // 连接被重置 / DNS / 超时：统一成可重试的传输错误，别让裸异常冒到 UI。
+      throw TransportException('network', '$error', retryable: true);
+    }
     final decoded = response.body.isEmpty
         ? null
         : jsonDecode(utf8.decode(response.bodyBytes));

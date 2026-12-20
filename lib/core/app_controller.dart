@@ -104,10 +104,8 @@ class AppController extends ChangeNotifier {
       await refreshAll();
       _listenEvents();
       eventsOnline = isFfi;
-    } on TransportException catch (error) {
-      lastError = _describe(error);
     } catch (error) {
-      lastError = '初始化失败：$error';
+      lastError = _describe(error);
     } finally {
       booting = false;
       notifyListeners();
@@ -348,7 +346,7 @@ class AppController extends ChangeNotifier {
       meta = status is Map<String, dynamic>
           ? MetaStatus.fromJson(status)
           : null;
-    } on TransportException catch (error) {
+    } catch (error) {
       lastError = _describe(error);
     } finally {
       busy = false;
@@ -366,7 +364,7 @@ class AppController extends ChangeNotifier {
       );
       lastError = null;
       _syncChatFromTasks();
-    } on TransportException catch (error) {
+    } catch (error) {
       lastError = _describe(error);
     }
     notifyListeners();
@@ -381,7 +379,7 @@ class AppController extends ChangeNotifier {
         Interaction.fromDocument,
       );
       lastError = null;
-    } on TransportException catch (error) {
+    } catch (error) {
       lastError = _describe(error);
     }
     notifyListeners();
@@ -396,7 +394,7 @@ class AppController extends ChangeNotifier {
           ? TodoOverview.fromJson(overview)
           : null;
       lastError = null;
-    } on TransportException catch (error) {
+    } catch (error) {
       lastError = _describe(error);
     }
     notifyListeners();
@@ -424,7 +422,7 @@ class AppController extends ChangeNotifier {
           : null;
       if (task != null) tasks = [task, ...tasks];
       return task;
-    } on TransportException catch (error) {
+    } catch (error) {
       lastError = _describe(error);
       return null;
     } finally {
@@ -449,7 +447,7 @@ class AppController extends ChangeNotifier {
         tasks = [for (final task in tasks) task.id == id ? updated : task];
       }
       lastError = null;
-    } on TransportException catch (error) {
+    } catch (error) {
       lastError = _describe(error);
     }
     notifyListeners();
@@ -631,7 +629,7 @@ class AppController extends ChangeNotifier {
       await transport.call(method, {'id': id, 'due': ?due, 'title': ?title});
       await refreshTodos();
       return true;
-    } on TransportException catch (error) {
+    } catch (error) {
       lastError = _describe(error);
       await refreshTodos();
       return false;
@@ -653,7 +651,7 @@ class AppController extends ChangeNotifier {
       });
       await refreshTodos();
       return true;
-    } on TransportException catch (error) {
+    } catch (error) {
       lastError = _describe(error);
       return false;
     }
@@ -702,7 +700,10 @@ class AppController extends ChangeNotifier {
       (raw as List?)?.whereType<Map<String, dynamic>>().map(parse).toList() ??
       <T>[];
 
-  String _describe(TransportException error) {
+  String _describe(Object error) {
+    if (error is! TransportException) {
+      return '请求失败：$error';
+    }
     if (error.code == 'unauthorized') {
       return '401 未认证（检查 RU41_TOKEN）';
     }
