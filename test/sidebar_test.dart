@@ -67,6 +67,8 @@ void main() {
     expect(controller.conversations.single.displayTitle, '新标题');
   });
 
+  _pinGroup();
+
   test('删除工作区把会话退回未归类', () async {
     final controller = AppController(_Noop());
     addTearDown(controller.dispose);
@@ -81,5 +83,20 @@ void main() {
       controller.workspaces.any((item) => item.id == workspaceId),
       isFalse,
     );
+  });
+}
+
+// 追加：置顶排序
+void _pinGroup() {
+  test('置顶会话排在前面', () {
+    final controller = AppController(_Noop());
+    addTearDown(controller.dispose);
+    controller.conversations.addAll([
+      Conversation(id: 'old', updatedAt: 100, turns: []),
+      Conversation(id: 'new', updatedAt: 200, turns: []),
+    ]);
+    controller.togglePin('old');
+    expect(controller.visibleConversations.first.id, 'old');
+    expect(controller.visibleConversations.first.pinned, isTrue);
   });
 }
