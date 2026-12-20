@@ -35,13 +35,22 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
     return MaterialApp(
       title: 'GZSpace',
       debugShowCheckedModeBanner: false,
+      // 默认白天模式（不跟随系统），夜间主题留着备用。
       theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: seed,
+          brightness: Brightness.light,
+        ),
+        useMaterial3: true,
+      ),
+      darkTheme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
           seedColor: seed,
           brightness: Brightness.dark,
         ),
         useMaterial3: true,
       ),
+      themeMode: ThemeMode.light,
       home: ListenableBuilder(
         listenable: widget.controller,
         builder: (context, _) {
