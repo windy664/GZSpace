@@ -477,6 +477,32 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 取消当前会话里正在跑的那一条（Esc 语义）。
+  Future<bool> cancelRunning() async {
+    final active = activeConversation;
+    if (active == null) return false;
+    for (final turn in active.turns.reversed) {
+      if (turn.running && turn.taskId != null) {
+        await cancelTask(turn.taskId!);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// 输入历史（最近在前），供输入框上下键调用。
+  List<String> get promptHistory {
+    final texts = <String>[];
+    for (final conversation in conversations) {
+      for (final turn in conversation.turns) {
+        if (turn.role == ChatRole.user && turn.text.trim().isNotEmpty) {
+          texts.add(turn.text.trim());
+        }
+      }
+    }
+    return texts.reversed.toList();
+  }
+
   /// 清空当前对话（仅内存）。
   /// 兼容旧调用：等价于新建一个空会话。
   void clearChat() => newConversation();

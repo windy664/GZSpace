@@ -548,6 +548,8 @@ class _ComposerState extends State<_Composer> {
   final _focus = FocusNode();
   bool _focused = false;
   bool _hasText = false;
+  int _historyIndex = -1;
+  String _draft = '';
 
   @override
   void initState() {
@@ -570,18 +572,58 @@ class _ComposerState extends State<_Composer> {
     final value = _text.text.trim();
     if (value.isEmpty) return;
     _text.clear();
+    _historyIndex = -1;
+    _draft = '';
     widget.controller.sendChat(value);
     _focus.requestFocus();
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+
     final isEnter =
-        event.logicalKey == LogicalKeyboardKey.enter ||
-        event.logicalKey == LogicalKeyboardKey.numpadEnter;
-    if (!isEnter) return KeyEventResult.ignored;
-    if (HardwareKeyboard.instance.isShiftPressed) return KeyEventResult.ignored;
-    _send();
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+    if (isEnter) {
+      if (HardwareKeyboard.instance.isShiftPressed) {
+        return KeyEventResult.ignored;
+      }
+      _send();
+      return KeyEventResult.handled;
+    }
+
+    // Esc：有文字先清空；没有文字就取消正在跑的那一条（Codex 语义）。
+    if (key == LogicalKeyboardKey.escape) {
+      if (_text.text.isNotEmpty) {
+        _text.clear();
+      } else {
+        widget.controller.cancelRunning();
+      }
+      return KeyEventResult.handled;
+    }
+
+    // ↑/↓：调用历史输入（TUI 同款行为）。
+    if (key == LogicalKeyboardKey.arrowUp) return _history(-1);
+    if (key == LogicalKeyboardKey.arrowDown) return _history(1);
+
+    return KeyEventResult.ignored;
+  }
+
+  KeyEventResult _history(int step) {
+    final items = widget.controller.promptHistory;
+    if (items.isEmpty) return KeyEventResult.ignored;
+    if (_historyIndex == -1 && step > 0) return KeyEventResult.handled;
+    if (_historyIndex == -1) _draft = _text.text;
+    final next = _historyIndex + step;
+    if (next < -1 || next >= items.length) return KeyEventResult.handled;
+    _historyIndex = next;
+    if (next == -1) {
+      _text.text = _draft;
+    } else {
+      _text.text = items[next];
+    }
+    _text.selection = TextSelection.collapsed(offset: _text.text.length);
     return KeyEventResult.handled;
   }
 
