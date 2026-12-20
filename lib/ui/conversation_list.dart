@@ -15,6 +15,7 @@ class ConversationList extends StatefulWidget {
 
 class _ConversationListState extends State<ConversationList> {
   bool _searching = false;
+  bool _showAll = false;
   String _query = '';
   final _search = TextEditingController();
 
@@ -30,12 +31,18 @@ class _ConversationListState extends State<ConversationList> {
     final controller = widget.controller;
     final active = controller.activeConversation;
     final query = _query.trim().toLowerCase();
-    final items = controller.visibleConversations
+    final matched = controller.visibleConversations
         .where(
           (item) =>
               query.isEmpty || item.displayTitle.toLowerCase().contains(query),
         )
         .toList();
+    // Codex 只显示前 8 条，其余折在「显示更多」后面。
+    const collapsed = 8;
+    final hidden = matched.length - collapsed;
+    final items = (!_showAll && hidden > 0)
+        ? matched.take(collapsed).toList()
+        : matched;
 
     return Container(
       color: theme.colorScheme.surfaceContainerLow,
@@ -183,8 +190,29 @@ class _ConversationListState extends State<ConversationList> {
                   )
                 : ListView.builder(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
-                    itemCount: items.length,
+                    itemCount: items.length + (hidden > 0 ? 1 : 0),
                     itemBuilder: (context, index) {
+                      if (index == items.length) {
+                        return Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => setState(() => _showAll = !_showAll),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 7,
+                              ),
+                              child: Text(
+                                _showAll ? '收起' : '显示更多（还有 $hidden 条）',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }
                       final conversation = items[index];
                       return _Row(
                         conversation: conversation,
@@ -439,6 +467,18 @@ class _RowState extends State<_Row> {
                         ),
                       ),
                     ),
+                    if (widget.conversation.turns.any((turn) => turn.running))
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: Container(
+                          width: 6,
+                          height: 6,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF2F6FED),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
                     const SizedBox(width: 6),
                     Text(
                       _relative(widget.conversation.updatedAt),

@@ -305,3 +305,17 @@ abstract class Ru41Transport {
 
 本项目的对应实现见 `lib/ui/chat_view.dart`（内容列 672、气泡 16/22、正文 16/1.5、
 悬停工具 28×28 + 140ms 淡入、入场 240ms 同曲线）。
+
+### D.1 补充：输入卡与侧栏的源码数值
+
+| token / 规则 | 值 | 用途 |
+|---|---|---|
+| `--height-toolbar` | 46px | 侧栏标题行高 |
+| `--radius-token-composer-single-line` | 22px | 输入卡外圆角 |
+| `.composerContext` | margin 6、padding 12/14、上圆角 = 外圆角−6、下角 8、`surface-secondary` | 上下文条内层面 |
+| `size-token-button-composer-sm` | 28×28 | 输入卡内小按钮（`+`） |
+| `--radius-lg` | 10px | 侧栏行圆角 |
+| `--height-token-nav-row` | 30px / 36px | 侧栏行高 |
+| `--padding-row-x` | 8px | 侧栏行水平内边距 |
+| 侧栏底色 | `surface-secondary` | 与主区分层 |
+| Recents | 默认 8 条 + 「Show more」 | 会话列表折叠 |
