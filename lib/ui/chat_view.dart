@@ -6,8 +6,7 @@ import '../core/app_controller.dart';
 import '../core/chat.dart';
 import '../core/models.dart';
 
-/// 首页：对话。视觉参照 Codex IDE 面板 —— 大白卡、大圆角、柔和阴影、
-/// 黑色圆形发送键，几乎没有边框。
+/// 首页：对话。参照 Codex 桌面 App —— 纯白、无边框、双层输入卡、居中的空态。
 class ChatView extends StatefulWidget {
   const ChatView({super.key, required this.controller});
 
@@ -55,27 +54,9 @@ class _ChatViewState extends State<ChatView> {
     final controller = widget.controller;
     final theme = Theme.of(context);
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        // 极浅的冷色底，让白卡浮起来（Codex 用渐变底，这里取同色系纯色）。
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.alphaBlend(
-              theme.colorScheme.primary.withValues(alpha: 0.045),
-              theme.colorScheme.surface,
-            ),
-            theme.colorScheme.surface,
-            Color.alphaBlend(
-              theme.colorScheme.tertiary.withValues(alpha: 0.03),
-              theme.colorScheme.surface,
-            ),
-          ],
-          stops: const [0, 0.45, 1],
-        ),
-      ),
-      child: Column(
+    return Scaffold(
+      backgroundColor: theme.colorScheme.surface,
+      body: Column(
         children: [
           _Header(controller: controller),
           if (controller.lastError != null)
@@ -88,7 +69,7 @@ class _ChatViewState extends State<ChatView> {
             ),
           Expanded(
             child: controller.chat.isEmpty
-                ? _Empty(onPick: controller.sendChat)
+                ? _Empty(controller: controller)
                 : _Turns(turns: controller.chat, scroll: _scroll),
           ),
           _Composer(controller: controller),
@@ -107,9 +88,9 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return SizedBox(
-      height: 56,
+      height: 52,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 28),
+        padding: const EdgeInsets.symmetric(horizontal: 26),
         child: Row(
           children: [
             Flexible(
@@ -117,52 +98,24 @@ class _Header extends StatelessWidget {
                 controller.activeConversation?.displayTitle ?? '新对话',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleMedium?.copyWith(
+                style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w600,
-                  letterSpacing: -0.2,
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-            _Pill(text: controller.isFfi ? '本机核心' : '服务端'),
             const Spacer(),
             _GhostIcon(
               icon: Icons.refresh,
               tooltip: '刷新（Ctrl/Cmd+R）',
               onTap: controller.refreshAll,
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 2),
             _GhostIcon(
               icon: Icons.add,
               tooltip: '新对话（Ctrl/Cmd+N）',
               onTap: controller.newConversation,
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Pill extends StatelessWidget {
-  const _Pill({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        text,
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          letterSpacing: 0.2,
         ),
       ),
     );
@@ -207,7 +160,7 @@ class _GhostIconState extends State<_GhostIcon> {
               color: _hover
                   ? theme.colorScheme.surfaceContainerHigh
                   : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(9),
             ),
             child: Icon(
               widget.icon,
@@ -248,68 +201,54 @@ class _ErrorLine extends StatelessWidget {
   }
 }
 
-class _Empty extends StatelessWidget {
-  const _Empty({required this.onPick});
+// ---------------------------------------------------------------------------
+// 空态：小 logo + 大字 + 靠底部的建议行（Codex 同构）
+// ---------------------------------------------------------------------------
 
-  final void Function(String) onPick;
+class _Empty extends StatelessWidget {
+  const _Empty({required this.controller});
+
+  final AppController controller;
 
   static const _suggestions = [
-    ('今天的课和截止事项有哪些？', '课表与 DDL'),
-    ('这个周末有什么值得报名的比赛？', '机会发现'),
-    ('宿舍电费还剩多少，够用一周吗？', '生活'),
-    ('下午三点提醒我去取快递', '提醒'),
+    (Icons.mail_outline, '今天的课和截止事项有哪些？', Color(0xFFD93025)),
+    (Icons.task_alt, '这个周末有什么值得报名的比赛？', Color(0xFF1A73E8)),
+    (Icons.calendar_today_outlined, '下午三点提醒我去取快递', Color(0xFF188038)),
   ];
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(32, 24, 32, 32),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(32, 0, 32, 24),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
+              Icon(
+                Icons.hub_outlined,
+                size: 40,
+                color: theme.colorScheme.onSurface,
+              ),
+              const SizedBox(height: 22),
               Text(
                 '今天想做什么？',
+                textAlign: TextAlign.center,
                 style: theme.textTheme.displaySmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.8,
-                  height: 1.15,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: -0.6,
                 ),
               ),
-              const SizedBox(height: 10),
-              Text(
-                '说清目标和交付物就行，剩下的交给 Ru41。',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w400,
+              const SizedBox(height: 90),
+              for (final (icon, text, color) in _suggestions)
+                _SuggestionRow(
+                  icon: icon,
+                  color: color,
+                  text: text,
+                  onTap: () => controller.sendChat(text),
                 ),
-              ),
-              const SizedBox(height: 32),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final columns = constraints.maxWidth >= 620 ? 2 : 1;
-                  final width =
-                      (constraints.maxWidth - (columns - 1) * 12) / columns;
-                  return Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      for (final (prompt, hint) in _suggestions)
-                        SizedBox(
-                          width: width,
-                          child: _SuggestionCard(
-                            prompt: prompt,
-                            hint: hint,
-                            onTap: () => onPick(prompt),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
             ],
           ),
         ),
@@ -318,22 +257,24 @@ class _Empty extends StatelessWidget {
   }
 }
 
-class _SuggestionCard extends StatefulWidget {
-  const _SuggestionCard({
-    required this.prompt,
-    required this.hint,
+class _SuggestionRow extends StatefulWidget {
+  const _SuggestionRow({
+    required this.icon,
+    required this.color,
+    required this.text,
     required this.onTap,
   });
 
-  final String prompt;
-  final String hint;
+  final IconData icon;
+  final Color color;
+  final String text;
   final VoidCallback onTap;
 
   @override
-  State<_SuggestionCard> createState() => _SuggestionCardState();
+  State<_SuggestionRow> createState() => _SuggestionRowState();
 }
 
-class _SuggestionCardState extends State<_SuggestionCard> {
+class _SuggestionRowState extends State<_SuggestionRow> {
   bool _hover = false;
 
   @override
@@ -346,35 +287,35 @@ class _SuggestionCardState extends State<_SuggestionCard> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOut,
-          transform: Matrix4.translationValues(0, _hover ? -2 : 0, 0),
-          padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
+          duration: const Duration(milliseconds: 120),
+          margin: const EdgeInsets.only(bottom: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
           decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: _hover ? 0.08 : 0.04),
-                blurRadius: _hover ? 18 : 10,
-                offset: Offset(0, _hover ? 6 : 3),
-              ),
-            ],
+            color: _hover
+                ? theme.colorScheme.surfaceContainerHigh
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Text(
-                widget.prompt,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyLarge?.copyWith(height: 1.4),
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: widget.color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Icon(widget.icon, size: 15, color: widget.color),
               ),
-              const SizedBox(height: 8),
-              Text(
-                widget.hint,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.outline,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  widget.text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             ],
@@ -384,6 +325,10 @@ class _SuggestionCardState extends State<_SuggestionCard> {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// 消息
+// ---------------------------------------------------------------------------
 
 class _Turns extends StatelessWidget {
   const _Turns({required this.turns, required this.scroll});
@@ -413,7 +358,6 @@ class _Turns extends StatelessWidget {
   }
 }
 
-/// 入场：淡入 + 上移 6px（Codex 的消息出现感）。
 class _FadeSlideIn extends StatefulWidget {
   const _FadeSlideIn({super.key, required this.child});
 
@@ -571,7 +515,6 @@ class _RunningState extends State<_Running>
             widget.turn.status == TaskStatus.queued ? '排队中' : '运行中',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
-              letterSpacing: 0.2,
             ),
           ),
         ],
@@ -579,6 +522,10 @@ class _RunningState extends State<_Running>
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// 输入卡：浅灰光晕 + 上下文芯片 + 白色输入区（Codex 桌面 App 结构）
+// ---------------------------------------------------------------------------
 
 class _Composer extends StatefulWidget {
   const _Composer({required this.controller});
@@ -634,93 +581,150 @@ class _ComposerState extends State<_Composer> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final engine = widget.controller.engineActive;
+    final backend = widget.controller.meta?.defaultBackend;
+    final transportLabel = widget.controller.isFfi ? '本机核心' : '服务端';
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(32, 6, 32, 26),
+      padding: const EdgeInsets.fromLTRB(32, 4, 32, 22),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
-          child: Column(
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                curve: Curves.easeOut,
-                padding: const EdgeInsets.fromLTRB(24, 22, 20, 16),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surface,
-                  borderRadius: BorderRadius.circular(28),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: _focused ? 0.10 : 0.06,
-                      ),
-                      blurRadius: _focused ? 28 : 18,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
+          child: Container(
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(24),
+            ),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // 上下文芯片行
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 2, 6, 8),
+                  child: Row(
+                    children: [
+                      _Chip(icon: Icons.dns_outlined, label: transportLabel),
+                      const Spacer(),
+                    ],
+                  ),
                 ),
-                child: Column(
-                  children: [
-                    Focus(
-                      onKeyEvent: _onKey,
-                      child: TextField(
-                        controller: _text,
-                        focusNode: _focus,
-                        minLines: 2,
-                        maxLines: 8,
-                        autofocus: true,
-                        textInputAction: TextInputAction.newline,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          height: 1.4,
-                          fontWeight: FontWeight.w400,
-                          letterSpacing: -0.1,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: '给 Ru41 说点什么…',
-                          hintStyle: theme.textTheme.titleLarge?.copyWith(
-                            color: theme.colorScheme.outlineVariant,
-                            fontWeight: FontWeight.w400,
-                            letterSpacing: -0.1,
-                          ),
-                          border: InputBorder.none,
-                          isCollapsed: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 4,
-                          ),
-                        ),
-                      ),
+                // 白色输入区
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: _focused
+                          ? theme.colorScheme.outline.withValues(alpha: 0.35)
+                          : Colors.transparent,
                     ),
-                    const SizedBox(height: 18),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        _RoundGhost(
-                          icon: Icons.add,
-                          tooltip: '附件（待接入）',
-                          onTap: () {},
-                        ),
-                        const SizedBox(width: 8),
-                        if (engine == false)
-                          Flexible(
-                            child: Text(
-                              '本机没有执行器，消息会排队',
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
+                  ),
+                  child: Column(
+                    children: [
+                      Focus(
+                        onKeyEvent: _onKey,
+                        child: TextField(
+                          controller: _text,
+                          focusNode: _focus,
+                          minLines: 1,
+                          maxLines: 8,
+                          autofocus: true,
+                          textInputAction: TextInputAction.newline,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            height: 1.45,
+                            fontWeight: FontWeight.w400,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: '想做什么？',
+                            hintStyle: theme.textTheme.titleMedium?.copyWith(
+                              color: theme.colorScheme.outlineVariant,
+                              fontWeight: FontWeight.w400,
+                            ),
+                            border: InputBorder.none,
+                            isCollapsed: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 4,
                             ),
                           ),
-                        const Spacer(),
-                        _SendButton(enabled: _hasText, onTap: _send),
-                      ],
-                    ),
-                  ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          _RoundGhost(
+                            icon: Icons.add,
+                            tooltip: '附件（待接入）',
+                            onTap: () {},
+                          ),
+                          const SizedBox(width: 4),
+                          if (widget.controller.engineActive == false)
+                            Flexible(
+                              child: Text(
+                                '本机没有执行器，消息会排队',
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          const Spacer(),
+                          if (backend != null && backend.isNotEmpty) ...[
+                            _Chip(
+                              icon: Icons.smart_toy_outlined,
+                              label: backend,
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          _SendButton(enabled: _hasText, onTap: _send),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 5, 6, 5),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          Icon(
+            Icons.keyboard_arrow_down,
+            size: 15,
+            color: theme.colorScheme.outline,
+          ),
+        ],
       ),
     );
   }
@@ -757,17 +761,17 @@ class _RoundGhostState extends State<_RoundGhost> {
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
-            width: 44,
-            height: 44,
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
               color: _hover
                   ? theme.colorScheme.surfaceContainerHigh
                   : Colors.transparent,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(
               widget.icon,
-              size: 24,
+              size: 22,
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
@@ -777,7 +781,7 @@ class _RoundGhostState extends State<_RoundGhost> {
   }
 }
 
-/// Codex 同款：黑色圆形发送键，按下有轻微缩放。
+/// 黑色圆形发送键；按下缩放。
 class _SendButton extends StatefulWidget {
   const _SendButton({required this.enabled, required this.onTap});
 
@@ -809,23 +813,23 @@ class _SendButtonState extends State<_SendButton> {
         duration: const Duration(milliseconds: 110),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          width: 56,
-          height: 56,
+          width: 44,
+          height: 44,
           decoration: BoxDecoration(
             color: enabled
                 ? theme.colorScheme.onSurface
                 : Color.alphaBlend(
-                    theme.colorScheme.onSurface.withValues(alpha: 0.28),
+                    theme.colorScheme.onSurface.withValues(alpha: 0.22),
                     theme.colorScheme.surface,
                   ),
             shape: BoxShape.circle,
           ),
           child: Icon(
             Icons.arrow_upward,
-            size: 26,
+            size: 22,
             color: enabled
                 ? theme.colorScheme.surface
-                : theme.colorScheme.outline,
+                : theme.colorScheme.surfaceContainerHighest,
           ),
         ),
       ),

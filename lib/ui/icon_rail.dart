@@ -23,7 +23,7 @@ class IconRail extends StatelessWidget {
     return Container(
       width: 64,
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLow,
+        color: theme.colorScheme.surface,
         border: Border(
           right: BorderSide(color: theme.colorScheme.outlineVariant),
         ),

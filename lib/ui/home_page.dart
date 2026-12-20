@@ -33,6 +33,10 @@ class _HomePageState extends State<HomePage> {
           Row(
             children: [
               ConversationList(controller: controller),
+              VerticalDivider(
+                width: 1,
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
               Expanded(child: ChatView(controller: controller)),
             ],
           ),
