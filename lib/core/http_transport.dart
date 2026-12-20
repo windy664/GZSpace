@@ -54,8 +54,12 @@ class HttpTransport implements Ru41Transport {
     }
     final http.Response response;
     try {
-      final streamed = await _client.send(request);
-      response = await http.Response.fromStream(streamed);
+      // 没有超时的 HTTP 请求会让启动卡在转圈上（实测）。
+      final streamed = await _client
+          .send(request)
+          .timeout(const Duration(seconds: 10));
+      response = await http.Response.fromStream(streamed)
+          .timeout(const Duration(seconds: 10));
     } on TransportException {
       rethrow;
     } catch (error) {

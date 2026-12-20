@@ -56,6 +56,9 @@ class TaskItem {
   /// 只包含终态摘要；运行中的任务为空。
   final String? summary;
 
+  /// 用于增量判断：字段没变就不触发界面重建。
+  String get signature => '$id|$backend|${status.name}|${summary?.length ?? 0}';
+
   factory TaskItem.fromJson(Map<String, dynamic> json) => TaskItem(
     id: (json['id'] as num).toInt(),
     backend: json['backend'] as String? ?? '',
@@ -177,6 +180,10 @@ class Interaction {
   final String? summary;
   final dynamic detail;
   final dynamic response;
+
+  /// 用于增量判断。
+  String get signature =>
+      '$id|$status|${summary?.length ?? 0}|${response != null}';
 
   bool get pending => status == 'pending';
 

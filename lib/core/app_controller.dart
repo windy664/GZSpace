@@ -86,6 +86,9 @@ class AppController extends ChangeNotifier {
   /// 主题：跟随系统 / 浅色 / 深色。
   AppThemeMode themeMode = AppThemeMode.system;
 
+  /// 只在主题变化时通知，避免整棵 MaterialApp 跟着数据刷新重建。
+  final themeModeNotifier = ValueNotifier<AppThemeMode>(AppThemeMode.system);
+
   /// 工作区（Codex 的 Project）。
   List<Workspace> workspaces = [];
   String workspaceId = '';
@@ -130,19 +133,21 @@ class AppController extends ChangeNotifier {
       interactions.any((item) => item.pending && !item.expired);
 
   Future<void> bootstrap() async {
-    await _restoreLocal();
     try {
+      await _restoreLocal();
       _transport ??= await _createTransport();
-      await refreshAll();
-      _listenEvents();
-      await loadBackends();
-      eventsOnline = isFfi;
     } catch (error) {
       lastError = _describe(error);
     } finally {
+      // 先放行界面：数据慢/网络卡都不该让用户对着转圈。
       booting = false;
       notifyListeners();
     }
+    if (_transport == null) return;
+    _listenEvents();
+    eventsOnline = isFfi;
+    notifyListeners();
+    await Future.wait([refreshAll(), loadBackends()]);
   }
 
   /// 读本地存档：会话与身份。失败不影响连接。
@@ -202,6 +207,7 @@ class AppController extends ChangeNotifier {
         'dark' => AppThemeMode.dark,
         _ => AppThemeMode.system,
       };
+      themeModeNotifier.value = themeMode;
       workspaceId = ui.workspaceId;
       workspaces = [...ui.workspaces];
     }
@@ -243,6 +249,7 @@ class AppController extends ChangeNotifier {
       AppThemeMode.light => AppThemeMode.dark,
       AppThemeMode.dark => AppThemeMode.system,
     };
+    themeModeNotifier.value = themeMode;
     _persistUi();
     notifyListeners();
   }
@@ -436,32 +443,46 @@ class AppController extends ChangeNotifier {
   Future<void> refreshTasks() async {
     final transport = _transport;
     if (transport == null) return;
+    var changed = false;
     try {
-      tasks = _decodeList(
+      final next = _decodeList(
         await transport.call('tasks.list', {'limit': 50}),
         TaskItem.fromJson,
       );
+      changed =
+          _signature(next.map((item) => item.signature)) !=
+          _signature(tasks.map((item) => item.signature));
+      if (changed) tasks = next;
       lastError = null;
       _syncChatFromTasks();
     } catch (error) {
+      changed = lastError != _describe(error);
       lastError = _describe(error);
     }
-    notifyListeners();
+    if (changed) notifyListeners();
   }
+
+  String _signature(Iterable<String> parts) => parts.join('\u0001');
 
   Future<void> refreshInteractions() async {
     final transport = _transport;
     if (transport == null) return;
+    var changed = false;
     try {
-      interactions = _decodeList(
+      final next = _decodeList(
         await transport.call('interactions.list'),
         Interaction.fromDocument,
       );
+      changed =
+          _signature(next.map((item) => item.signature)) !=
+          _signature(interactions.map((item) => item.signature));
+      if (changed) interactions = next;
       lastError = null;
     } catch (error) {
+      changed = lastError != _describe(error);
       lastError = _describe(error);
     }
-    notifyListeners();
+    if (changed) notifyListeners();
   }
 
   Future<void> refreshTodos() async {
@@ -798,6 +819,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    themeModeNotifier.dispose();
     _persist?.cancel();
     _chatPoll?.cancel();
     _eventSub?.cancel();

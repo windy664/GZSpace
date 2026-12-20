@@ -397,23 +397,25 @@ class _Turns extends StatelessWidget {
         final cards = index == anchor && approvals.isNotEmpty
             ? _ApprovalCards(approvals: approvals, onReply: onReply)
             : null;
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 672),
-            child: _FadeSlideIn(
-              key: ValueKey('${turn.at}-$index'),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _TurnView(
-                    turn: turn,
-                    onRetry: turn.taskId != null && turn.failed
-                        ? () => onRetry(turn.taskId!)
-                        : null,
-                    onEdit: () => onEdit(turn.text),
-                  ),
-                  ?cards,
-                ],
+        return RepaintBoundary(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 672),
+              child: _FadeSlideIn(
+                key: ValueKey('${turn.at}-$index'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _TurnView(
+                      turn: turn,
+                      onRetry: turn.taskId != null && turn.failed
+                          ? () => onRetry(turn.taskId!)
+                          : null,
+                      onEdit: () => onEdit(turn.text),
+                    ),
+                    ?cards,
+                  ],
+                ),
               ),
             ),
           ),
