@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -99,6 +100,10 @@ class _ChatViewState extends State<ChatView> {
                           turns: controller.chat,
                           scroll: _scroll,
                           onRetry: (taskId) => controller.retryTask(taskId),
+                          approvals: controller.interactions
+                              .where((item) => item.pending && !item.expired)
+                              .toList(),
+                          onReply: controller.reply,
                         ),
                 ),
                 if (!_atBottom && controller.chat.isNotEmpty)
@@ -380,30 +385,47 @@ class _Turns extends StatelessWidget {
     required this.turns,
     required this.scroll,
     required this.onRetry,
+    required this.approvals,
+    required this.onReply,
   });
 
   final List<ChatTurn> turns;
   final ScrollController scroll;
   final void Function(int taskId) onRetry;
+  final List<Interaction> approvals;
+  final Future<bool> Function(String id, dynamic response) onReply;
 
   @override
   Widget build(BuildContext context) {
+    // 审批卡片挂在最后一条助手回合下面；没有助手回合就不显示。
+    final anchor = turns.lastIndexWhere(
+      (turn) => turn.role == ChatRole.assistant,
+    );
     return ListView.builder(
       controller: scroll,
       padding: const EdgeInsets.fromLTRB(32, 8, 32, 24),
       itemCount: turns.length,
       itemBuilder: (context, index) {
         final turn = turns[index];
+        final cards = index == anchor && approvals.isNotEmpty
+            ? _ApprovalCards(approvals: approvals, onReply: onReply)
+            : null;
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 672),
             child: _FadeSlideIn(
               key: ValueKey('${turn.at}-$index'),
-              child: _TurnView(
-                turn: turn,
-                onRetry: turn.taskId != null && turn.failed
-                    ? () => onRetry(turn.taskId!)
-                    : null,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _TurnView(
+                    turn: turn,
+                    onRetry: turn.taskId != null && turn.failed
+                        ? () => onRetry(turn.taskId!)
+                        : null,
+                  ),
+                  ?cards,
+                ],
               ),
             ),
           ),
@@ -1145,5 +1167,132 @@ class _StopButtonState extends State<_StopButton> {
         ),
       ),
     );
+  }
+}
+
+/// 对话流里的审批卡片（Codex 的 approval 就在对话里）。
+class _ApprovalCards extends StatelessWidget {
+  const _ApprovalCards({required this.approvals, required this.onReply});
+
+  final List<Interaction> approvals;
+  final Future<bool> Function(String id, dynamic response) onReply;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final item in approvals)
+          _ApprovalCard(item: item, onReply: onReply),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+}
+
+class _ApprovalCard extends StatefulWidget {
+  const _ApprovalCard({required this.item, required this.onReply});
+
+  final Interaction item;
+  final Future<bool> Function(String id, dynamic response) onReply;
+
+  @override
+  State<_ApprovalCard> createState() => _ApprovalCardState();
+}
+
+class _ApprovalCardState extends State<_ApprovalCard> {
+  bool _sending = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final item = widget.item;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                item.method.contains('approval')
+                    ? Icons.verified_user_outlined
+                    : Icons.help_outline,
+                size: 16,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                item.method.contains('approval') ? '需要你确认' : '需要你回答',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const Spacer(),
+              if (item.expiresAt > 0)
+                Text(
+                  '截止 ${_clock(item.expiresAt)}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SelectableText(
+            item.body,
+            style: theme.textTheme.bodyMedium?.copyWith(height: 1.55),
+          ),
+          if (item.options.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final option in item.options)
+                  FilledButton.tonal(
+                    onPressed: _sending ? null : () => _reply(option),
+                    child: Text(_label(option)),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _reply(dynamic option) async {
+    setState(() => _sending = true);
+    final ok = await widget.onReply(widget.item.id, option);
+    if (!mounted) return;
+    setState(() => _sending = false);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(ok ? '已提交' : '提交失败（可能已过期）')));
+  }
+
+  String _label(dynamic option) {
+    if (option is String) return option;
+    if (option is Map) {
+      for (final key in const ['label', 'title', 'name', 'decision', 'value']) {
+        final value = option[key];
+        if (value is String && value.isNotEmpty) return value;
+      }
+    }
+    return jsonEncode(option);
+  }
+
+  String _clock(int epochSeconds) {
+    final local = DateTime.fromMillisecondsSinceEpoch(epochSeconds * 1000)
+        .toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${local.month}-${two(local.day)} ${two(local.hour)}:${two(local.minute)}';
   }
 }
