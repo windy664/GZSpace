@@ -77,6 +77,7 @@ class HttpTransport implements Ru41Transport {
     // ignore: avoid_dynamic_calls
     return switch (method) {
       'meta.status' => Future.value(null),
+      'backends.list' => _send('GET', _uri('/api/v1/backends')),
       'todos.list' => _send(
         'GET',
         _uri('/api/v1/todos', {

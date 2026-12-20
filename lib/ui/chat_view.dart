@@ -859,7 +859,7 @@ class _ComposerState extends State<_Composer> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final backend = widget.controller.meta?.defaultBackend;
+    final backend = widget.controller.activeBackend;
     final transportLabel = widget.controller.isFfi ? '本机核心' : '服务端';
     final running = widget.controller.chat.any((turn) => turn.running);
 
@@ -961,13 +961,14 @@ class _ComposerState extends State<_Composer> {
                               ),
                             ),
                           const Spacer(),
-                          if (backend != null && backend.isNotEmpty) ...[
+                          if (widget.controller.backends.isNotEmpty)
+                            _BackendChip(controller: widget.controller)
+                          else if (backend != null && backend.isNotEmpty)
                             _Chip(
                               icon: Icons.smart_toy_outlined,
                               label: backend,
                             ),
-                            const SizedBox(width: 8),
-                          ],
+                          const SizedBox(width: 8),
                           if (running)
                             _StopButton(onTap: widget.controller.cancelRunning)
                           else
@@ -1350,5 +1351,35 @@ class _ApprovalCardState extends State<_ApprovalCard> {
         .toLocal();
     String two(int value) => value.toString().padLeft(2, '0');
     return '${local.month}-${two(local.day)} ${two(local.hour)}:${two(local.minute)}';
+  }
+}
+
+/// 底座选择（Codex 的模型选择器）：来源是 `backends.list`。
+class _BackendChip extends StatelessWidget {
+  const _BackendChip({required this.controller});
+
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = controller.activeBackend;
+    return PopupMenuButton<String>(
+      tooltip: '选择 Agent 底座',
+      position: PopupMenuPosition.over,
+      onSelected: (value) =>
+          controller.selectBackend(value == '__default' ? null : value),
+      itemBuilder: (context) => [
+        const PopupMenuItem(value: '__default', child: Text('默认')),
+        for (final item in controller.backends)
+          PopupMenuItem(
+            value: item.id,
+            child: Text(item.name.isEmpty ? item.id : item.name),
+          ),
+      ],
+      child: _Chip(
+        icon: Icons.smart_toy_outlined,
+        label: active == null || active.isEmpty ? '默认' : active,
+      ),
+    );
   }
 }

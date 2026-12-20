@@ -38,6 +38,17 @@ class AppController extends ChangeNotifier {
   TodoOverview? todos;
   MetaStatus? meta;
 
+  /// 已注册的 Agent 底座（`backends.list`）。
+  List<BackendInfo> backends = const [];
+
+  /// 用户选定的底座；空表示用后端默认。
+  String? selectedBackend;
+
+  String? get activeBackend =>
+      selectedBackend ??
+      meta?.defaultBackend ??
+      (backends.isEmpty ? null : backends.first.id);
+
   /// 全部会话，按更新时间倒序。首项为当前会话。
   final List<Conversation> conversations = [];
 
@@ -103,6 +114,7 @@ class AppController extends ChangeNotifier {
       _transport ??= await _createTransport();
       await refreshAll();
       _listenEvents();
+      await loadBackends();
       eventsOnline = isFfi;
     } catch (error) {
       lastError = _describe(error);
@@ -354,6 +366,23 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<void> loadBackends() async {
+    final transport = _transport;
+    if (transport == null) return;
+    try {
+      final result = await transport.call('backends.list');
+      backends = _decodeList(result, BackendInfo.fromJson);
+      notifyListeners();
+    } catch (_) {
+      // 某些传输（FFI 瘦核心）没有底座列表，忽略即可。
+    }
+  }
+
+  void selectBackend(String? id) {
+    selectedBackend = id;
+    notifyListeners();
+  }
+
   Future<void> refreshTasks() async {
     final transport = _transport;
     if (transport == null) return;
@@ -415,7 +444,7 @@ class AppController extends ChangeNotifier {
       final result = await transport.call('tasks.enqueue', {
         'key': key,
         'prompt': prompt,
-        'backend': backend,
+        'backend': backend ?? selectedBackend,
       });
       final task = result is Map<String, dynamic>
           ? TaskItem.fromJson(result)
