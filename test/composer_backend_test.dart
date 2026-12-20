@@ -1,0 +1,54 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:gzspace/core/app_controller.dart';
+import 'package:gzspace/core/chat.dart';
+import 'package:gzspace/core/models.dart';
+import 'package:gzspace/core/transport.dart';
+import 'package:gzspace/ui/chat_view.dart';
+
+class _Noop implements Ru41Transport {
+  @override
+  String get label => 'noop';
+  @override
+  Future<dynamic> call(String method, [Map<String, dynamic>? params]) async =>
+      null;
+  @override
+  Stream<TransportEvent> events() => const Stream.empty();
+  @override
+  Future<void> dispose() async {}
+}
+
+void main() {
+  testWidgets('底座芯片可以从菜单切换', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final controller = AppController(_Noop());
+    addTearDown(controller.dispose);
+    controller.conversations.add(
+      Conversation(id: 'c1', updatedAt: 1, turns: []),
+    );
+    controller.selectConversation('c1');
+    controller.backends = const [
+      BackendInfo(id: 'codex', name: 'codex'),
+      BackendInfo(id: 'pi', name: 'pi'),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ChatView(controller: controller)),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(controller.activeBackend, 'codex');
+    await tester.tap(find.text('codex'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('pi').last);
+    await tester.pumpAndSettle();
+
+    expect(controller.activeBackend, 'pi');
+  });
+}
