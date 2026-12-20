@@ -879,15 +879,25 @@ class _ComposerState extends State<_Composer> {
           child: Container(
             decoration: BoxDecoration(
               color: theme.colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(22),
             ),
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+            padding: const EdgeInsets.all(6),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // 上下文芯片行
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 2, 6, 8),
+                // 上下文条：浅灰内层面，上圆角、下小圆角（.composerContext）
+                Container(
+                  margin: const EdgeInsets.all(6),
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerLow,
+                    borderRadius: const BorderRadius.only(
+                      topLeft: Radius.circular(18),
+                      topRight: Radius.circular(18),
+                      bottomLeft: Radius.circular(8),
+                      bottomRight: Radius.circular(8),
+                    ),
+                  ),
                   child: Row(
                     children: [
                       _Chip(icon: Icons.dns_outlined, label: transportLabel),
@@ -898,6 +908,7 @@ class _ComposerState extends State<_Composer> {
                 // 白色输入区
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 160),
+                  margin: const EdgeInsets.all(6),
                   padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.surface,
@@ -1051,17 +1062,17 @@ class _RoundGhostState extends State<_RoundGhost> {
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
-            width: 36,
-            height: 36,
+            width: 28,
+            height: 28,
             decoration: BoxDecoration(
               color: _hover
                   ? theme.colorScheme.surfaceContainerHigh
                   : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(8),
             ),
             child: Icon(
               widget.icon,
-              size: 22,
+              size: 19,
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),

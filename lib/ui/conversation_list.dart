@@ -33,53 +33,55 @@ class _ConversationListState extends State<ConversationList> {
     final items = controller.visibleConversations
         .where(
           (item) =>
-              query.isEmpty ||
-              item.displayTitle.toLowerCase().contains(query),
+              query.isEmpty || item.displayTitle.toLowerCase().contains(query),
         )
         .toList();
 
     return Container(
-      color: theme.colorScheme.surface,
+      color: theme.colorScheme.surfaceContainerLow,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 6, 6),
-            child: Row(
-              children: [
-                Text(
-                  'GZSpace',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.2,
+          SizedBox(
+            height: 46,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 6, 0),
+              child: Row(
+                children: [
+                  Text(
+                    'GZSpace',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.keyboard_arrow_down,
-                  size: 18,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                const Spacer(),
-                _MiniIcon(
-                  icon: Icons.search,
-                  tooltip: '搜索会话',
-                  onTap: () {
-                    setState(() {
-                      _searching = !_searching;
-                      if (!_searching) {
-                        _query = '';
-                        _search.clear();
-                      }
-                    });
-                  },
-                ),
-                _MiniIcon(
-                  icon: Icons.vertical_split_outlined,
-                  tooltip: '收起侧栏',
-                  onTap: controller.toggleSidebar,
-                ),
-              ],
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.keyboard_arrow_down,
+                    size: 18,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const Spacer(),
+                  _MiniIcon(
+                    icon: Icons.search,
+                    tooltip: '搜索会话',
+                    onTap: () {
+                      setState(() {
+                        _searching = !_searching;
+                        if (!_searching) {
+                          _query = '';
+                          _search.clear();
+                        }
+                      });
+                    },
+                  ),
+                  _MiniIcon(
+                    icon: Icons.vertical_split_outlined,
+                    tooltip: '收起侧栏',
+                    onTap: controller.toggleSidebar,
+                  ),
+                ],
+              ),
             ),
           ),
           if (_searching)
@@ -189,8 +191,11 @@ class _ConversationListState extends State<ConversationList> {
                         selected: conversation.id == active?.id,
                         onTap: () =>
                             controller.selectConversation(conversation.id),
-                        onRename: () =>
-                            _renameConversation(context, controller, conversation),
+                        onRename: () => _renameConversation(
+                          context,
+                          controller,
+                          conversation,
+                        ),
                         onDelete: () =>
                             controller.deleteConversation(conversation.id),
                       );
@@ -317,7 +322,7 @@ class _WorkspaceRowState extends State<_WorkspaceRow> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
           decoration: BoxDecoration(
             color: widget.selected
                 ? theme.colorScheme.surfaceContainerHigh
@@ -347,7 +352,8 @@ class _WorkspaceRowState extends State<_WorkspaceRow> {
                   ),
                 ),
               ),
-              if (_hover && (widget.onRename != null || widget.onDelete != null))
+              if (_hover &&
+                  (widget.onRename != null || widget.onDelete != null))
                 PopupMenuButton<String>(
                   tooltip: '工作区操作',
                   padding: EdgeInsets.zero,
@@ -407,14 +413,14 @@ class _RowState extends State<_Row> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           margin: const EdgeInsets.only(bottom: 1),
-          padding: const EdgeInsets.fromLTRB(10, 9, 2, 9),
+          padding: const EdgeInsets.fromLTRB(8, 6, 2, 6),
           decoration: BoxDecoration(
             color: selected
                 ? theme.colorScheme.surfaceContainerHigh
                 : _hover
                 ? theme.colorScheme.surfaceContainer
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(10),
           ),
           child: Row(
             children: [
