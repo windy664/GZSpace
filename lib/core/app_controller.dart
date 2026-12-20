@@ -8,6 +8,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'chat.dart';
 import 'config.dart';
 import 'ffi_transport.dart';
 import 'http_transport.dart';
@@ -32,6 +33,11 @@ class AppController extends ChangeNotifier {
   List<DomainEvent> events = const [];
   TodoOverview? todos;
   MetaStatus? meta;
+
+  /// 对话记录（仅内存，见 chat.dart 顶部说明）。
+  final List<ChatTurn> chat = [];
+
+  Timer? _chatPoll;
 
   /// 事件流是否在线。HTTP 的 SSE 会显示；FFI 恒为 true（进程内）。
   bool eventsOnline = false;
@@ -123,6 +129,7 @@ class AppController extends ChangeNotifier {
         TaskItem.fromJson,
       );
       lastError = null;
+      _syncChatFromTasks();
     } on TransportException catch (error) {
       lastError = _describe(error);
     }
@@ -210,6 +217,108 @@ class AppController extends ChangeNotifier {
       lastError = _describe(error);
     }
     notifyListeners();
+  }
+
+  /// 发一条消息：入队一个任务，并挂一个助手回合等它的终态摘要。
+  ///
+  /// Ru41 的一次 agent 运行就是一个任务，所以「对话」在这里等价于
+  /// 「连续的任务 + 它们的 summary」。
+  Future<void> sendChat(String text) async {
+    final prompt = text.trim();
+    if (prompt.isEmpty) return;
+    final transport = _transport;
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    chat.add(ChatTurn(role: ChatRole.user, text: prompt, at: now));
+    final pending = ChatTurn(
+      role: ChatRole.assistant,
+      text: '',
+      at: now,
+      status: TaskStatus.queued,
+    );
+    chat.add(pending);
+    lastError = null;
+    notifyListeners();
+
+    if (transport == null) {
+      pending
+        ..status = TaskStatus.failed
+        ..text = '没有可用的传输';
+      notifyListeners();
+      return;
+    }
+
+    try {
+      final key = 'ui:${DateTime.now().microsecondsSinceEpoch}';
+      final result = await transport.call('tasks.enqueue', {
+        'key': key,
+        'prompt': prompt,
+      });
+      if (result is Map<String, dynamic>) {
+        final task = TaskItem.fromJson(result);
+        tasks = [task, ...tasks.where((item) => item.id != task.id)];
+        final index = chat.indexOf(pending);
+        if (index >= 0) {
+          chat[index] = ChatTurn(
+            role: ChatRole.assistant,
+            text: pending.text,
+            at: pending.at,
+            taskId: task.id,
+            status: task.status,
+          );
+        }
+        _ensureChatPolling();
+      }
+    } on TransportException catch (error) {
+      pending
+        ..status = TaskStatus.failed
+        ..text = _describe(error);
+      lastError = _describe(error);
+    }
+    notifyListeners();
+  }
+
+  /// 有任务在跑时轮询任务列表，终态后把 summary 填进对话。
+  void _ensureChatPolling() {
+    if (_chatPoll?.isActive ?? false) return;
+    _chatPoll = Timer.periodic(const Duration(milliseconds: 1500), (timer) {
+      final running = chat.any((turn) => turn.running);
+      if (!running) {
+        timer.cancel();
+        _chatPoll = null;
+        return;
+      }
+      refreshTasks();
+    });
+  }
+
+  void _syncChatFromTasks() {
+    final byId = {for (final task in tasks) task.id: task};
+    var changed = false;
+    for (var index = 0; index < chat.length; index++) {
+      final turn = chat[index];
+      final taskId = turn.taskId;
+      if (taskId == null) continue;
+      final task = byId[taskId];
+      if (task == null) continue;
+      if (turn.status == task.status &&
+          (turn.text.isNotEmpty || task.summary == null)) {
+        continue;
+      }
+      final text = task.summary?.trim().isNotEmpty == true
+          ? task.summary!.trim()
+          : turn.text;
+      chat[index] = ChatTurn(
+        role: ChatRole.assistant,
+        text: text,
+        at: turn.at,
+        taskId: task.id,
+        status: task.status,
+      );
+      changed = true;
+    }
+    if (changed && !(_chatPoll?.isActive ?? false)) _ensureChatPolling();
+    if (changed) return;
   }
 
   Future<bool> reply(String id, dynamic response) async {
@@ -330,6 +439,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _chatPoll?.cancel();
     _eventSub?.cancel();
     _transport?.dispose();
     super.dispose();

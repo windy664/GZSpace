@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_controller.dart';
+import 'chat_view.dart';
 import 'events_view.dart';
 import 'interactions_view.dart';
 import 'tasks_view.dart';
@@ -31,6 +32,7 @@ class _HomePageState extends State<HomePage> {
             .where((item) => item.pending && !item.expired)
             .length;
         final pages = <Widget>[
+          ChatView(controller: controller),
           TodosView(controller: controller),
           TasksView(controller: controller),
           InteractionsView(controller: controller),
@@ -59,6 +61,11 @@ class _HomePageState extends State<HomePage> {
                         onRefresh: controller.refreshAll,
                       ),
                       destinations: [
+                        const NavigationRailDestination(
+                          icon: Icon(Icons.forum_outlined),
+                          selectedIcon: Icon(Icons.forum),
+                          label: Text('对话'),
+                        ),
                         const NavigationRailDestination(
                           icon: Icon(Icons.checklist_outlined),
                           selectedIcon: Icon(Icons.checklist),
@@ -97,6 +104,11 @@ class _HomePageState extends State<HomePage> {
                 onDestinationSelected: (value) =>
                     setState(() => _index = value),
                 destinations: [
+                  const NavigationDestination(
+                    icon: Icon(Icons.forum_outlined),
+                    selectedIcon: Icon(Icons.forum),
+                    label: '对话',
+                  ),
                   const NavigationDestination(
                     icon: Icon(Icons.checklist_outlined),
                     selectedIcon: Icon(Icons.checklist),
