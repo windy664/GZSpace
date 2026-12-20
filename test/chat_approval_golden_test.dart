@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:gzspace/core/app_controller.dart';
@@ -52,7 +53,7 @@ void main() {
           ChatTurn(role: ChatRole.user, text: '帮我交作业', at: 1),
           ChatTurn(
             role: ChatRole.assistant,
-            text: '草稿写好了，共 3200 字。',
+            text: '草稿写好了，共 3200 字。\n\n## 结构\n\n1. 摘要\n2. 实验步骤\n\n正文与标题同字号，只靠字重区分。',
             at: 2,
             taskId: 9,
             status: TaskStatus.succeeded,
@@ -85,6 +86,26 @@ void main() {
           colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF4C6FFF)),
           useMaterial3: true,
           fontFamily: 'NotoCJK',
+          extensions: [
+            GptMarkdownThemeData(
+              brightness: Brightness.light,
+              h1: const TextStyle(
+                fontSize: 16,
+                height: 1.25,
+                fontWeight: FontWeight.w600,
+              ),
+              h2: const TextStyle(
+                fontSize: 16,
+                height: 1.25,
+                fontWeight: FontWeight.w600,
+              ),
+              h3: const TextStyle(
+                fontSize: 16,
+                height: 1.25,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ),
         home: Scaffold(body: ChatView(controller: controller)),
       ),

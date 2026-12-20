@@ -1,3 +1,4 @@
+import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/app_controller.dart';
@@ -58,7 +59,25 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
 ThemeData _buildTheme(Color seed, Brightness brightness) {
   final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
   final base = ThemeData(colorScheme: scheme, useMaterial3: true);
+  // Codex：Markdown 标题与正文同字号，只靠字重区分。
+  final heading = TextStyle(
+    fontSize: 16,
+    height: 1.25,
+    fontWeight: FontWeight.w600,
+    color: scheme.onSurface,
+  );
+  final markdownTheme = GptMarkdownThemeData(
+    brightness: brightness,
+    h1: heading,
+    h2: heading,
+    h3: heading,
+    h4: heading,
+    h5: heading,
+    h6: heading,
+    linkColor: scheme.primary,
+  );
   return base.copyWith(
+    extensions: [markdownTheme],
     scaffoldBackgroundColor: scheme.surface,
     appBarTheme: AppBarTheme(
       backgroundColor: scheme.surface,
