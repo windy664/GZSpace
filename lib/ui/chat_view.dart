@@ -44,7 +44,7 @@ class _ChatViewState extends State<ChatView> {
       _scroll.animateTo(
         _scroll.position.maxScrollExtent,
         duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
+        curve: const Cubic(0.16, 1, 0.3, 1),
       );
     });
   }
@@ -70,7 +70,11 @@ class _ChatViewState extends State<ChatView> {
           Expanded(
             child: controller.chat.isEmpty
                 ? _Empty(controller: controller)
-                : _Turns(turns: controller.chat, scroll: _scroll),
+                : _Turns(
+                    turns: controller.chat,
+                    scroll: _scroll,
+                    onRetry: (taskId) => controller.retryTask(taskId),
+                  ),
           ),
           _Composer(controller: controller),
         ],
@@ -228,7 +232,7 @@ class _Empty extends StatelessWidget {
     final theme = Theme.of(context);
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720),
+        constraints: const BoxConstraints(maxWidth: 672),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(32, 0, 32, 24),
           child: Column(
@@ -338,10 +342,15 @@ class _SuggestionRowState extends State<_SuggestionRow> {
 // ---------------------------------------------------------------------------
 
 class _Turns extends StatelessWidget {
-  const _Turns({required this.turns, required this.scroll});
+  const _Turns({
+    required this.turns,
+    required this.scroll,
+    required this.onRetry,
+  });
 
   final List<ChatTurn> turns;
   final ScrollController scroll;
+  final void Function(int taskId) onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -353,10 +362,15 @@ class _Turns extends StatelessWidget {
         final turn = turns[index];
         return Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
+            constraints: const BoxConstraints(maxWidth: 672),
             child: _FadeSlideIn(
               key: ValueKey('${turn.at}-$index'),
-              child: _TurnView(turn: turn),
+              child: _TurnView(
+                turn: turn,
+                onRetry: turn.taskId != null && turn.failed
+                    ? () => onRetry(turn.taskId!)
+                    : null,
+              ),
             ),
           ),
         );
@@ -378,7 +392,7 @@ class _FadeSlideInState extends State<_FadeSlideIn>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 220),
+    duration: const Duration(milliseconds: 240),
   )..forward();
 
   @override
@@ -391,7 +405,7 @@ class _FadeSlideInState extends State<_FadeSlideIn>
   Widget build(BuildContext context) {
     final curved = CurvedAnimation(
       parent: _controller,
-      curve: Curves.easeOutCubic,
+      curve: const Cubic(0.16, 1, 0.3, 1),
     );
     return FadeTransition(
       opacity: curved,
@@ -406,26 +420,35 @@ class _FadeSlideInState extends State<_FadeSlideIn>
   }
 }
 
-class _TurnView extends StatelessWidget {
-  const _TurnView({required this.turn});
+class _TurnView extends StatefulWidget {
+  const _TurnView({required this.turn, this.onRetry});
 
   final ChatTurn turn;
+  final VoidCallback? onRetry;
+
+  @override
+  State<_TurnView> createState() => _TurnViewState();
+}
+
+class _TurnViewState extends State<_TurnView> {
+  bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
+    final turn = widget.turn;
     final theme = Theme.of(context);
 
     if (turn.role == ChatRole.user) {
       return Padding(
-        padding: const EdgeInsets.only(top: 18, bottom: 22),
+        padding: const EdgeInsets.only(top: 8, bottom: 12),
         child: Align(
           alignment: Alignment.centerRight,
           child: Container(
-            constraints: const BoxConstraints(maxWidth: 520),
-            padding: const EdgeInsets.fromLTRB(18, 13, 18, 13),
+            constraints: const BoxConstraints(maxWidth: 517),
+            padding: const EdgeInsets.fromLTRB(8, 8, 6, 8),
             decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(20),
+              color: theme.colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(16),
             ),
             child: SelectableText(
               turn.text,
@@ -436,39 +459,123 @@ class _TurnView extends StatelessWidget {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 30),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (turn.running) _Running(turn: turn),
-          if (turn.text.isNotEmpty)
-            GptMarkdown(
-              turn.text,
-              style: theme.textTheme.bodyLarge?.copyWith(
-                height: 1.75,
-                letterSpacing: 0.1,
-              ),
-              followLinkColor: true,
-              onCodeCopy: (code) {
-                Clipboard.setData(ClipboardData(text: code));
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(const SnackBar(content: Text('代码已复制')));
-              },
-            ),
-          if (!turn.running && turn.taskId != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(
-                '#${turn.taskId} · ${turn.status?.label ?? ''}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.outline,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (turn.running) _Running(turn: turn),
+            if (turn.text.isNotEmpty)
+              GptMarkdown(
+                turn.text,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  fontSize: 16,
+                  height: 1.5,
                 ),
+                followLinkColor: true,
+                onCodeCopy: (code) {
+                  Clipboard.setData(ClipboardData(text: code));
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(const SnackBar(content: Text('代码已复制')));
+                },
+              ),
+            _MetaRow(turn: turn, showActions: _hover, onRetry: widget.onRetry),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 元信息 + 悬停工具条（Codex：28×28、间距 8、140ms 淡入）。
+class _MetaRow extends StatelessWidget {
+  const _MetaRow({required this.turn, required this.showActions, this.onRetry});
+
+  final ChatTurn turn;
+  final bool showActions;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (turn.running || turn.taskId == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        children: [
+          Text(
+            '#${turn.taskId} · ${turn.status?.label ?? ''}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.outline,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(width: 8),
+          AnimatedOpacity(
+            opacity: showActions ? 1 : 0,
+            duration: const Duration(milliseconds: 140),
+            child: IgnorePointer(
+              ignoring: !showActions,
+              child: Row(
+                children: [
+                  _ActionButton(
+                    icon: Icons.copy_outlined,
+                    tooltip: '复制全文',
+                    onTap: () {
+                      Clipboard.setData(ClipboardData(text: turn.text));
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(const SnackBar(content: Text('已复制')));
+                    },
+                  ),
+                  if (onRetry != null)
+                    _ActionButton(
+                      icon: Icons.refresh,
+                      tooltip: '重试这个任务',
+                      onTap: onRetry!,
+                    ),
+                ],
               ),
             ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  const _ActionButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: onTap,
+        child: SizedBox(
+          width: 28,
+          height: 28,
+          child: Icon(
+            icon,
+            size: 15,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
       ),
     );
   }
@@ -637,7 +744,7 @@ class _ComposerState extends State<_Composer> {
       padding: const EdgeInsets.fromLTRB(32, 4, 32, 22),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
+          constraints: const BoxConstraints(maxWidth: 672),
           child: Container(
             decoration: BoxDecoration(
               color: theme.colorScheme.surfaceContainerLow,
@@ -862,8 +969,8 @@ class _SendButtonState extends State<_SendButton> {
         duration: const Duration(milliseconds: 110),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          width: 36,
-          height: 36,
+          width: 32,
+          height: 32,
           decoration: BoxDecoration(
             color: enabled
                 ? theme.colorScheme.onSurface
@@ -875,7 +982,7 @@ class _SendButtonState extends State<_SendButton> {
           ),
           child: Icon(
             Icons.arrow_upward,
-            size: 18,
+            size: 17,
             color: enabled
                 ? theme.colorScheme.surface
                 : theme.colorScheme.surfaceContainerHighest,

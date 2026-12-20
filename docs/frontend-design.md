@@ -277,3 +277,31 @@ abstract class Ru41Transport {
 | 动效 | 内容淡入、hover 抬升 | 消息淡入 220ms、卡片 hover 抬升 2px、发送键缩放 |
 
 未实现（下一轮）：Markdown 渲染、代码块与复制、附件、消息 hover 工具条、滚动到底部按钮。
+
+---
+
+## 附录 D：从 Codex 发布物提取的真实设计 token
+
+来源：`openai.chatgpt` 扩展的 VSIX（v26.51215.41732）解包后的
+`extension/webview/assets/**/*.css`。桌面 App 未开源，但 IDE 面板的 Webview
+与它同一套设计语言，以下数值取自源码而不是估计。
+
+| 项 | 源码值 | 用途 |
+|---|---|---|
+| 间距单位 | `--spacing: 4px` | 全站间距基数 |
+| 正文 | `--codex-chat-font-size: 1rem`，行高 1.5 | 消息正文 |
+| 消息间距 | `--message-row-margin: 12px`，最后一条 32px | 回合之间 |
+| 消息最小高 | `--height-token-message: 40px` | 气泡 |
+| 气泡圆角 | `--message-bubble-radius: 22px` | 助手消息面 |
+| 用户气泡 | 圆角 `1rem`、`max-width: 77%`、padding `8px 8px 6px` | 用户输入 |
+| Markdown 段落 | `margin: 0 0 8px` | 段落/列表/引用 |
+| Markdown 标题 | 与正文同字号、行高 20px、半粗、`margin: 12px 0 8px` | h1–h4 |
+| 列表缩进 | `padding-left: 19px` | ul/ol |
+| 内容列 | `--thread-content-max-width: 42rem`（672px） | 阅读宽度 |
+| 侧栏 | 260px，`background: surface-secondary`，`border-inline-end: 1px` | 会话栏 |
+| 悬停工具 | 28×28、`gap: 8px`、气泡外 `9px`、透明度 0→1 | 消息操作 |
+| 过渡 | `opacity .14s`；`transform .24s cubic-bezier(.16,1,.3,1)` | 入场/悬停 |
+| 字体栈 | `-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial` | 无衬线 |
+
+本项目的对应实现见 `lib/ui/chat_view.dart`（内容列 672、气泡 16/22、正文 16/1.5、
+悬停工具 28×28 + 140ms 淡入、入场 240ms 同曲线）。

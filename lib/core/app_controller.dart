@@ -57,7 +57,7 @@ class AppController extends ChangeNotifier {
   UserProfile? profile;
 
   /// 侧栏宽度（可拖拽）与收起状态。
-  double sidebarWidth = 280;
+  double sidebarWidth = 260;
   bool sidebarCollapsed = false;
 
   /// 工作区（Codex 的 Project）。
@@ -164,7 +164,7 @@ class AppController extends ChangeNotifier {
   Future<void> _restoreUi() async {
     final ui = await _store.loadUi();
     if (ui != null) {
-      sidebarWidth = ui.sidebarWidth.clamp(220, 420);
+      sidebarWidth = ui.sidebarWidth.clamp(220, 400);
       sidebarCollapsed = ui.sidebarCollapsed;
       workspaceId = ui.workspaceId;
       workspaces = [...ui.workspaces];
@@ -190,7 +190,7 @@ class AppController extends ChangeNotifier {
   }
 
   void setSidebarWidth(double width) {
-    sidebarWidth = width.clamp(220, 420);
+    sidebarWidth = width.clamp(220, 400);
     _persistUi();
     notifyListeners();
   }

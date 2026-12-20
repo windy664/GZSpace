@@ -140,7 +140,7 @@ class _SidebarHandleState extends State<_SidebarHandle> {
         onHorizontalDragUpdate: (details) => widget.controller.setSidebarWidth(
           widget.controller.sidebarWidth + details.delta.dx,
         ),
-        onDoubleTap: () => widget.controller.setSidebarWidth(280),
+        onDoubleTap: () => widget.controller.setSidebarWidth(260),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           width: 7,
