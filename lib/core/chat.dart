@@ -32,6 +32,7 @@ class Conversation {
     required this.updatedAt,
     this.title = '',
     this.workspaceId = '',
+    this.lastReadAt = 0,
   });
 
   final String id;
@@ -39,6 +40,9 @@ class Conversation {
 
   /// 所属工作区；空串表示未归类。
   String workspaceId;
+
+  /// 上次打开时间（毫秒），用于未读小圆点。
+  int lastReadAt;
   final List<ChatTurn> turns;
   int updatedAt;
 

@@ -168,6 +168,7 @@ Map<String, dynamic> conversationToJson(Conversation conversation) => {
   'title': conversation.title,
   'updated_at': conversation.updatedAt,
   'workspace_id': conversation.workspaceId,
+  'last_read_at': conversation.lastReadAt,
   'turns': conversation.turns.take(200).map(chatTurnToJson).toList(),
 };
 
@@ -175,6 +176,7 @@ Conversation conversationFromJson(Map<String, dynamic> json) => Conversation(
   id: json['id'] as String? ?? '',
   title: json['title'] as String? ?? '',
   workspaceId: json['workspace_id'] as String? ?? '',
+  lastReadAt: (json['last_read_at'] as num?)?.toInt() ?? 0,
   updatedAt: (json['updated_at'] as num?)?.toInt() ?? 0,
   turns:
       (json['turns'] as List?)

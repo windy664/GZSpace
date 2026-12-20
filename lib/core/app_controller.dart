@@ -234,6 +234,12 @@ class AppController extends ChangeNotifier {
 
   void selectConversation(String id) {
     _activeId = id;
+    for (final item in conversations) {
+      if (item.id == id) {
+        item.lastReadAt = DateTime.now().millisecondsSinceEpoch;
+      }
+    }
+    _store.saveConversations(conversations);
     notifyListeners();
   }
 

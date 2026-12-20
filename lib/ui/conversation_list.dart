@@ -483,6 +483,21 @@ class _RowState extends State<_Row> {
                         ),
                       ),
                     ],
+                    if (!selected &&
+                        widget.conversation.updatedAt >
+                            widget.conversation.lastReadAt &&
+                        widget.conversation.updatedAt > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: Container(
+                          width: 6,
+                          height: 6,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF2F6FED),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
                     if (widget.conversation.turns.any((turn) => turn.running))
                       Padding(
                         padding: const EdgeInsets.only(left: 6),
