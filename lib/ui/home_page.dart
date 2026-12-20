@@ -1,14 +1,15 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_controller.dart';
 import 'chat_view.dart';
-import 'events_view.dart';
-import 'interactions_view.dart';
-import 'side_bar.dart';
+import 'conversation_list.dart';
+import 'icon_rail.dart';
+import 'logs_view.dart';
+import 'schedule_view.dart';
 import 'tasks_view.dart';
-import 'todos_view.dart';
 
-/// 外壳：宽屏左侧导航栏，窄屏底部导航。
+/// 外壳：图标栏 +（对话页额外有会话历史）+ 内容。
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.controller});
 
@@ -27,24 +28,26 @@ class _HomePageState extends State<HomePage> {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
+        final today = controller.todos?.today.length ?? 0;
         final pages = <Widget>[
-          ChatView(controller: controller),
-          TodosView(controller: controller),
+          Row(
+            children: [
+              ConversationList(controller: controller),
+              Expanded(child: ChatView(controller: controller)),
+            ],
+          ),
+          ScheduleView(controller: controller),
           TasksView(controller: controller),
-          InteractionsView(controller: controller),
-          EventsView(controller: controller),
+          LogsView(controller: controller),
         ];
-        final pending = controller.interactions
-            .where((item) => item.pending && !item.expired)
-            .length;
 
-        return LayoutBuilder(
+        final body = LayoutBuilder(
           builder: (context, constraints) {
             if (constraints.maxWidth >= 880) {
               return Scaffold(
                 body: Row(
                   children: [
-                    SideBar(
+                    IconRail(
                       controller: controller,
                       index: _index,
                       onSelect: (value) => setState(() => _index = value),
@@ -66,64 +69,45 @@ class _HomePageState extends State<HomePage> {
                     selectedIcon: Icon(Icons.forum),
                     label: '对话',
                   ),
-                  const NavigationDestination(
-                    icon: Icon(Icons.checklist_outlined),
-                    selectedIcon: Icon(Icons.checklist),
-                    label: '待办',
+                  NavigationDestination(
+                    icon: Badge(
+                      isLabelVisible: today > 0,
+                      label: Text('$today'),
+                      child: const Icon(Icons.calendar_month_outlined),
+                    ),
+                    selectedIcon: const Icon(Icons.calendar_month),
+                    label: '日程',
                   ),
                   const NavigationDestination(
                     icon: Icon(Icons.task_alt_outlined),
                     selectedIcon: Icon(Icons.task_alt),
                     label: '任务',
                   ),
-                  NavigationDestination(
-                    icon: Badge(
-                      isLabelVisible: pending > 0,
-                      label: Text('$pending'),
-                      child: const Icon(Icons.pan_tool_alt_outlined),
-                    ),
-                    selectedIcon: const Icon(Icons.pan_tool_alt),
-                    label: '审批',
-                  ),
                   const NavigationDestination(
-                    icon: Icon(Icons.bolt_outlined),
-                    selectedIcon: Icon(Icons.bolt),
-                    label: '事件',
+                    icon: Icon(Icons.receipt_long_outlined),
+                    selectedIcon: Icon(Icons.receipt_long),
+                    label: '日志',
                   ),
                 ],
               ),
             );
           },
         );
+
+        return CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.keyN, control: true):
+                controller.newConversation,
+            const SingleActivator(LogicalKeyboardKey.keyN, meta: true):
+                controller.newConversation,
+            const SingleActivator(LogicalKeyboardKey.keyR, control: true):
+                controller.refreshAll,
+            const SingleActivator(LogicalKeyboardKey.keyR, meta: true):
+                controller.refreshAll,
+          },
+          child: Focus(autofocus: true, child: body),
+        );
       },
-    );
-  }
-}
-
-/// 供其他页面复用的空态图标（保持视觉一致）。
-class EmptyMark extends StatelessWidget {
-  const EmptyMark({super.key, required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 28, color: theme.colorScheme.outline),
-          const SizedBox(height: 10),
-          Text(
-            text,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

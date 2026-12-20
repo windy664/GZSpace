@@ -1,0 +1,231 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../core/app_controller.dart';
+
+/// 最左侧图标栏：只放图标，最小化视觉噪音（Codex 风格）。
+class IconRail extends StatelessWidget {
+  const IconRail({
+    super.key,
+    required this.controller,
+    required this.index,
+    required this.onSelect,
+  });
+
+  final AppController controller;
+  final int index;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final today = controller.todos?.today.length ?? 0;
+
+    return Container(
+      width: 64,
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        border: Border(
+          right: BorderSide(color: theme.colorScheme.outlineVariant),
+        ),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(height: 18),
+          Icon(Icons.hub_outlined, size: 20, color: theme.colorScheme.primary),
+          const SizedBox(height: 20),
+          _RailButton(
+            icon: Icons.forum_outlined,
+            selectedIcon: Icons.forum,
+            tooltip: '对话',
+            selected: index == 0,
+            onTap: () => onSelect(0),
+          ),
+          _RailButton(
+            icon: Icons.calendar_month_outlined,
+            selectedIcon: Icons.calendar_month,
+            tooltip: '日程',
+            selected: index == 1,
+            badge: today > 0 ? '$today' : null,
+            onTap: () => onSelect(1),
+          ),
+          _RailButton(
+            icon: Icons.task_alt_outlined,
+            selectedIcon: Icons.task_alt,
+            tooltip: '任务',
+            selected: index == 2,
+            onTap: () => onSelect(2),
+          ),
+          _RailButton(
+            icon: Icons.receipt_long_outlined,
+            selectedIcon: Icons.receipt_long,
+            tooltip: '日志',
+            selected: index == 3,
+            onTap: () => onSelect(3),
+          ),
+          const Spacer(),
+          _AccountButton(controller: controller),
+          const SizedBox(height: 10),
+        ],
+      ),
+    );
+  }
+}
+
+class _RailButton extends StatelessWidget {
+  const _RailButton({
+    required this.icon,
+    required this.selectedIcon,
+    required this.tooltip,
+    required this.selected,
+    required this.onTap,
+    this.badge,
+  });
+
+  final IconData icon;
+  final IconData selectedIcon;
+  final String tooltip;
+  final bool selected;
+  final VoidCallback onTap;
+  final String? badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 10),
+      child: Tooltip(
+        message: tooltip,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Container(
+            height: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected
+                  ? theme.colorScheme.surfaceContainerHigh
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: badge == null
+                ? Icon(
+                    selected ? selectedIcon : icon,
+                    size: 20,
+                    color: selected
+                        ? theme.colorScheme.onSurface
+                        : theme.colorScheme.onSurfaceVariant,
+                  )
+                : Badge(
+                    label: Text(badge!),
+                    child: Icon(
+                      selected ? selectedIcon : icon,
+                      size: 20,
+                      color: selected
+                          ? theme.colorScheme.onSurface
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AccountButton extends StatelessWidget {
+  const _AccountButton({required this.controller});
+
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final profile = controller.profile;
+    return Tooltip(
+      message: (profile?.name.isNotEmpty ?? false)
+          ? '${profile!.name}${profile.studentId.isEmpty ? '' : ' · ${profile.studentId}'}'
+          : '设置本机身份',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: () => showProfileDialog(context, controller),
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: CircleAvatar(
+            radius: 16,
+            backgroundColor: theme.colorScheme.primaryContainer,
+            child: Text(
+              profile?.initial ?? '?',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: theme.colorScheme.onPrimaryContainer,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 身份弹窗：只存在本机，仅用于展示。
+Future<void> showProfileDialog(
+  BuildContext context,
+  AppController controller,
+) async {
+  final name = TextEditingController(text: controller.profile?.name ?? '');
+  final studentId = TextEditingController(
+    text: controller.profile?.studentId ?? '',
+  );
+  final saved = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('本机身份'),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: name,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '姓名',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: studentId,
+              decoration: const InputDecoration(
+                labelText: '学号',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text('只存在本机，用于界面显示，不做鉴权。', style: TextStyle(fontSize: 12)),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('保存'),
+        ),
+      ],
+    ),
+  );
+  if (saved == true) {
+    await controller.saveProfile(
+      name: name.text.trim(),
+      studentId: studentId.text.trim(),
+    );
+  }
+  name.dispose();
+  studentId.dispose();
+}

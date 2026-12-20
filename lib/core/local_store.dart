@@ -67,6 +67,29 @@ class LocalStore {
     }
   }
 
+  Future<List<Conversation>> loadConversations() async {
+    final raw = await _read('conversations.json');
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw);
+      if (list is! List) return [];
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(conversationFromJson)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveConversations(List<Conversation> items) async {
+    final trimmed = items.length > 50 ? items.sublist(0, 50) : items;
+    await _write(
+      'conversations.json',
+      jsonEncode(trimmed.map(conversationToJson).toList()),
+    );
+  }
+
   Future<List<ChatTurn>> loadChat() async {
     final raw = await _read('chat.json');
     if (raw == null || raw.isEmpty) return [];
@@ -122,4 +145,23 @@ ChatTurn chatTurnFromJson(Map<String, dynamic> json) => ChatTurn(
   status: json['status'] == null
       ? null
       : TaskStatus.parse(json['status'] as String?),
+);
+
+Map<String, dynamic> conversationToJson(Conversation conversation) => {
+  'id': conversation.id,
+  'title': conversation.title,
+  'updated_at': conversation.updatedAt,
+  'turns': conversation.turns.take(200).map(chatTurnToJson).toList(),
+};
+
+Conversation conversationFromJson(Map<String, dynamic> json) => Conversation(
+  id: json['id'] as String? ?? '',
+  title: json['title'] as String? ?? '',
+  updatedAt: (json['updated_at'] as num?)?.toInt() ?? 0,
+  turns:
+      (json['turns'] as List?)
+          ?.whereType<Map<String, dynamic>>()
+          .map(chatTurnFromJson)
+          .toList() ??
+      [],
 );

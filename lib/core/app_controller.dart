@@ -38,8 +38,20 @@ class AppController extends ChangeNotifier {
   TodoOverview? todos;
   MetaStatus? meta;
 
-  /// 对话记录：本地持久化（后端暂无聊天历史接口）。
-  final List<ChatTurn> chat = [];
+  /// 全部会话，按更新时间倒序。首项为当前会话。
+  final List<Conversation> conversations = [];
+
+  String? _activeId;
+
+  Conversation? get activeConversation {
+    for (final item in conversations) {
+      if (item.id == _activeId) return item;
+    }
+    return conversations.isEmpty ? null : conversations.first;
+  }
+
+  /// 当前会话的消息（界面只渲染这一份）。
+  List<ChatTurn> get chat => activeConversation?.turns ?? const [];
 
   /// 本机使用者身份（仅展示）。
   UserProfile? profile;
@@ -79,18 +91,87 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// 读本地存档：对话与身份。失败不影响连接。
+  /// 读本地存档：会话与身份。失败不影响连接。
   Future<void> _restoreLocal() async {
-    final turns = await _store.loadChat();
-    if (turns.isNotEmpty) chat.addAll(turns);
+    final saved = await _store.loadConversations();
+    if (saved.isNotEmpty) {
+      conversations.addAll(saved);
+      _activeId = saved.first.id;
+    } else {
+      // 迁移旧的单会话存档。
+      final turns = await _store.loadChat();
+      if (turns.isNotEmpty) {
+        final legacy = Conversation(
+          id: _newId(),
+          turns: turns,
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
+        );
+        conversations.add(legacy);
+        _activeId = legacy.id;
+        await _store.saveConversations(conversations);
+      }
+    }
     profile = await _store.loadProfile();
+    if (conversations.isEmpty) {
+      final first = Conversation(
+        id: _newId(),
+        turns: [],
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      conversations.add(first);
+      _activeId = first.id;
+    }
+  }
+
+  /// 取当前会话；没有就建一个。
+  Conversation _ensureConversation() {
+    final active = activeConversation;
+    if (active != null) return active;
+    final conversation = Conversation(
+      id: _newId(),
+      turns: [],
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    conversations.insert(0, conversation);
+    _activeId = conversation.id;
+    return conversation;
+  }
+
+  String _newId() =>
+      'c${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+
+  /// 新建会话并切换过去。
+  void newConversation() {
+    final conversation = Conversation(
+      id: _newId(),
+      turns: [],
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    conversations.insert(0, conversation);
+    _activeId = conversation.id;
+    _store.saveConversations(conversations);
+    notifyListeners();
+  }
+
+  void selectConversation(String id) {
+    _activeId = id;
+    notifyListeners();
+  }
+
+  void deleteConversation(String id) {
+    conversations.removeWhere((item) => item.id == id);
+    if (_activeId == id) {
+      _activeId = conversations.isEmpty ? null : conversations.first.id;
+    }
+    _store.saveConversations(conversations);
+    notifyListeners();
   }
 
   /// 对话变化后延迟落盘，避免每条流式更新都写文件。
   void _schedulePersist() {
     _persist?.cancel();
     _persist = Timer(const Duration(milliseconds: 400), () {
-      _store.saveChat(chat);
+      _store.saveConversations(conversations);
     });
   }
 
@@ -262,14 +343,18 @@ class AppController extends ChangeNotifier {
     final transport = _transport;
     final now = DateTime.now().millisecondsSinceEpoch;
 
-    chat.add(ChatTurn(role: ChatRole.user, text: prompt, at: now));
+    final conversation = _ensureConversation();
+    conversation.turns.add(
+      ChatTurn(role: ChatRole.user, text: prompt, at: now),
+    );
     final pending = ChatTurn(
       role: ChatRole.assistant,
       text: '',
       at: now,
       status: TaskStatus.queued,
     );
-    chat.add(pending);
+    conversation.turns.add(pending);
+    conversation.updatedAt = now;
     lastError = null;
     notifyListeners();
 
@@ -290,7 +375,7 @@ class AppController extends ChangeNotifier {
       if (result is Map<String, dynamic>) {
         final task = TaskItem.fromJson(result);
         tasks = [task, ...tasks.where((item) => item.id != task.id)];
-        final index = chat.indexOf(pending);
+        final index = conversation.turns.indexOf(pending);
         if (index >= 0) {
           chat[index] = ChatTurn(
             role: ChatRole.assistant,
@@ -314,17 +399,16 @@ class AppController extends ChangeNotifier {
   }
 
   /// 清空当前对话（仅内存）。
-  void clearChat() {
-    chat.clear();
-    _store.saveChat(chat);
-    notifyListeners();
-  }
+  /// 兼容旧调用：等价于新建一个空会话。
+  void clearChat() => newConversation();
 
   /// 有任务在跑时轮询任务列表，终态后把 summary 填进对话。
   void _ensureChatPolling() {
     if (_chatPoll?.isActive ?? false) return;
     _chatPoll = Timer.periodic(const Duration(milliseconds: 1500), (timer) {
-      final running = chat.any((turn) => turn.running);
+      final running = conversations.any(
+        (item) => item.turns.any((turn) => turn.running),
+      );
       if (!running) {
         timer.cancel();
         _chatPoll = null;
@@ -337,27 +421,30 @@ class AppController extends ChangeNotifier {
   void _syncChatFromTasks() {
     final byId = {for (final task in tasks) task.id: task};
     var changed = false;
-    for (var index = 0; index < chat.length; index++) {
-      final turn = chat[index];
-      final taskId = turn.taskId;
-      if (taskId == null) continue;
-      final task = byId[taskId];
-      if (task == null) continue;
-      if (turn.status == task.status &&
-          (turn.text.isNotEmpty || task.summary == null)) {
-        continue;
+    for (final conversation in conversations) {
+      for (var index = 0; index < conversation.turns.length; index++) {
+        final turn = conversation.turns[index];
+        final taskId = turn.taskId;
+        if (taskId == null) continue;
+        final task = byId[taskId];
+        if (task == null) continue;
+        if (turn.status == task.status &&
+            (turn.text.isNotEmpty || task.summary == null)) {
+          continue;
+        }
+        final text = task.summary?.trim().isNotEmpty == true
+            ? task.summary!.trim()
+            : turn.text;
+        conversation.turns[index] = ChatTurn(
+          role: ChatRole.assistant,
+          text: text,
+          at: turn.at,
+          taskId: task.id,
+          status: task.status,
+        );
+        conversation.updatedAt = DateTime.now().millisecondsSinceEpoch;
+        changed = true;
       }
-      final text = task.summary?.trim().isNotEmpty == true
-          ? task.summary!.trim()
-          : turn.text;
-      chat[index] = ChatTurn(
-        role: ChatRole.assistant,
-        text: text,
-        at: turn.at,
-        taskId: task.id,
-        status: task.status,
-      );
-      changed = true;
     }
     if (changed) {
       _schedulePersist();

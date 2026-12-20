@@ -86,10 +86,14 @@ class _Header extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 24),
         child: Row(
           children: [
-            Text(
-              '对话',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w600,
+            Flexible(
+              child: Text(
+                controller.activeConversation?.displayTitle ?? '新对话',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             const SizedBox(width: 10),
@@ -98,12 +102,16 @@ class _Header extends StatelessWidget {
               tooltip: controller.endpoint,
             ),
             const Spacer(),
-            if (controller.chat.isNotEmpty)
-              TextButton.icon(
-                onPressed: controller.clearChat,
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('新对话'),
-              ),
+            IconButton(
+              tooltip: '刷新（Ctrl/Cmd+R）',
+              onPressed: controller.refreshAll,
+              icon: const Icon(Icons.refresh, size: 18),
+            ),
+            IconButton(
+              tooltip: '新对话（Ctrl/Cmd+N）',
+              onPressed: controller.newConversation,
+              icon: const Icon(Icons.add, size: 18),
+            ),
           ],
         ),
       ),
