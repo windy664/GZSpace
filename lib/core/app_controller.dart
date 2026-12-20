@@ -1,28 +1,27 @@
-/// 应用状态：连接、任务、交互与实时事件。
+/// 应用状态：任务、审批、待办与实时事件。
 ///
-/// 开发阶段直连生产机，不走登录流程 —— 地址和 token 都由编译期配置注入
-/// （见 `config.dart`）。状态只有一份，界面全部从这里读。
+/// 数据只从 [Ru41Transport] 来 —— HTTP 和 C ABI 是同一个接口的两种实现，
+/// 界面不关心底层是 socket 还是 FFI。
 library;
 
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import 'api_client.dart';
 import 'config.dart';
+import 'ffi_transport.dart';
+import 'http_transport.dart';
 import 'models.dart';
+import 'models_local.dart';
+import 'transport.dart';
 
 class AppController extends ChangeNotifier {
-  AppController({ApiClient? api}) : _api = api ?? _fromConfig();
+  AppController([this._transport]);
 
-  static ApiClient _fromConfig() =>
-      ApiClient(baseUrl: AppConfig.baseUrl, token: AppConfig.token);
+  Ru41Transport? _transport;
+  Ru41Transport? get transport => _transport;
 
-  final ApiClient _api;
-  ApiClient get api => _api;
-
-  StreamSubscription<DomainEvent>? _eventSub;
-  EventStream? _eventStream;
+  StreamSubscription<TransportEvent>? _eventSub;
 
   bool booting = true;
   bool busy = false;
@@ -31,37 +30,83 @@ class AppController extends ChangeNotifier {
   List<TaskItem> tasks = const [];
   List<Interaction> interactions = const [];
   List<DomainEvent> events = const [];
+  TodoOverview? todos;
+  MetaStatus? meta;
 
-  /// 事件流是否在线。离线时界面显示「未连接」，不给假数据。
+  /// 事件流是否在线。HTTP 的 SSE 会显示；FFI 恒为 true（进程内）。
   bool eventsOnline = false;
 
-  bool get connected => _api.configured;
+  bool get connected => _transport != null;
+
+  String get endpoint => _transport?.label ?? AppConfig.baseUrl;
+
+  bool get isFfi => _transport is FfiTransport;
+
+  /// 执行器是否在线。未知（HTTP 没有这个信息）时为 null。
+  bool? get engineActive => meta?.workerActive;
 
   bool get hasPendingInteraction =>
       interactions.any((item) => item.pending && !item.expired);
 
-  /// 当前连接目标，显示在界面上，避免「到底连的哪台机器」说不清。
-  String get endpoint => _api.baseUrl;
-
   Future<void> bootstrap() async {
-    await refreshAll();
-    _startEvents();
-    booting = false;
-    notifyListeners();
+    try {
+      _transport ??= await _createTransport();
+      await refreshAll();
+      _listenEvents();
+      eventsOnline = isFfi;
+    } on TransportException catch (error) {
+      lastError = _describe(error);
+    } catch (error) {
+      lastError = '初始化失败：$error';
+    } finally {
+      booting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<Ru41Transport> _createTransport() async {
+    if (AppConfig.useFfi) {
+      final lib = AppConfig.ffiLibrary;
+      if (lib.isEmpty) {
+        throw const TransportException(
+          'unavailable',
+          'RU41_TRANSPORT=ffi 但没有给 RU41_FFI_LIB',
+        );
+      }
+      final ffi = await FfiTransport.open(
+        libraryPath: lib,
+        dbPath: AppConfig.ffiDbPath.isEmpty ? null : AppConfig.ffiDbPath,
+      );
+      await ffi.primeStatus();
+      return ffi;
+    }
+    return HttpTransport(baseUrl: AppConfig.baseUrl, token: AppConfig.token);
   }
 
   Future<void> refreshAll() async {
+    final transport = _transport;
+    if (transport == null) return;
     busy = true;
     lastError = null;
     notifyListeners();
     try {
       final results = await Future.wait([
-        _api.listTasks(),
-        _api.listInteractions(),
+        transport.call('tasks.list', {'limit': 50}),
+        transport.call('interactions.list'),
+        transport.call('todos.overview', {'limit': 100}),
+        transport.call('meta.status'),
       ]);
-      tasks = results[0] as List<TaskItem>;
-      interactions = results[1] as List<Interaction>;
-    } on ApiException catch (error) {
+      tasks = _decodeList(results[0], TaskItem.fromJson);
+      interactions = _decodeList(results[1], Interaction.fromDocument);
+      final overview = results[2];
+      todos = overview is Map<String, dynamic>
+          ? TodoOverview.fromJson(overview)
+          : null;
+      final status = results[3];
+      meta = status is Map<String, dynamic>
+          ? MetaStatus.fromJson(status)
+          : null;
+    } on TransportException catch (error) {
       lastError = _describe(error);
     } finally {
       busy = false;
@@ -70,20 +115,45 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> refreshTasks() async {
+    final transport = _transport;
+    if (transport == null) return;
     try {
-      tasks = await _api.listTasks();
+      tasks = _decodeList(
+        await transport.call('tasks.list', {'limit': 50}),
+        TaskItem.fromJson,
+      );
       lastError = null;
-    } on ApiException catch (error) {
+    } on TransportException catch (error) {
       lastError = _describe(error);
     }
     notifyListeners();
   }
 
   Future<void> refreshInteractions() async {
+    final transport = _transport;
+    if (transport == null) return;
     try {
-      interactions = await _api.listInteractions();
+      interactions = _decodeList(
+        await transport.call('interactions.list'),
+        Interaction.fromDocument,
+      );
       lastError = null;
-    } on ApiException catch (error) {
+    } on TransportException catch (error) {
+      lastError = _describe(error);
+    }
+    notifyListeners();
+  }
+
+  Future<void> refreshTodos() async {
+    final transport = _transport;
+    if (transport == null) return;
+    try {
+      final overview = await transport.call('todos.overview', {'limit': 100});
+      todos = overview is Map<String, dynamic>
+          ? TodoOverview.fromJson(overview)
+          : null;
+      lastError = null;
+    } on TransportException catch (error) {
       lastError = _describe(error);
     }
     notifyListeners();
@@ -93,20 +163,25 @@ class AppController extends ChangeNotifier {
     required String prompt,
     String? backend,
   }) async {
+    final transport = _transport;
+    if (transport == null) return null;
     busy = true;
     lastError = null;
     notifyListeners();
     try {
       // 幂等键：同一次提交重试不会产生重复任务。
       final key = 'ui:${DateTime.now().microsecondsSinceEpoch}';
-      final task = await _api.createTask(
-        key: key,
-        prompt: prompt,
-        backend: backend,
-      );
-      tasks = [task, ...tasks];
+      final result = await transport.call('tasks.enqueue', {
+        'key': key,
+        'prompt': prompt,
+        'backend': backend,
+      });
+      final task = result is Map<String, dynamic>
+          ? TaskItem.fromJson(result)
+          : null;
+      if (task != null) tasks = [task, ...tasks];
       return task;
-    } on ApiException catch (error) {
+    } on TransportException catch (error) {
       lastError = _describe(error);
       return null;
     } finally {
@@ -115,59 +190,117 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> cancelTask(int id) => _mutateTask(id, _api.cancelTask);
+  Future<void> cancelTask(int id) => _mutateTask('tasks.cancel', id);
 
-  Future<void> retryTask(int id) => _mutateTask(id, _api.retryTask);
+  Future<void> retryTask(int id) => _mutateTask('tasks.retry', id);
 
-  Future<void> _mutateTask(
-    int id,
-    Future<TaskItem> Function(int id) run,
-  ) async {
+  Future<void> _mutateTask(String method, int id) async {
+    final transport = _transport;
+    if (transport == null) return;
     try {
-      final updated = await run(id);
-      tasks = [for (final task in tasks) task.id == id ? updated : task];
+      final result = await transport.call(method, {'id': id});
+      final updated = result is Map<String, dynamic>
+          ? TaskItem.fromJson(result)
+          : null;
+      if (updated != null) {
+        tasks = [for (final task in tasks) task.id == id ? updated : task];
+      }
       lastError = null;
-    } on ApiException catch (error) {
+    } on TransportException catch (error) {
       lastError = _describe(error);
     }
     notifyListeners();
   }
 
   Future<bool> reply(String id, dynamic response) async {
+    final transport = _transport;
+    if (transport == null) return false;
     try {
-      await _api.replyInteraction(id, response);
+      await transport.call('interactions.reply', {
+        'id': id,
+        'response': response,
+      });
       await refreshInteractions();
       return true;
-    } on ApiException catch (error) {
-      // 409 = 已过期/已回答/运行不活跃：刷新让界面回到真实状态。
+    } on TransportException catch (error) {
+      // 409 / conflict = 已过期、已回答：刷新让界面回到真实状态。
       lastError = _describe(error);
       await refreshInteractions();
       return false;
     }
   }
 
-  void _startEvents() {
-    if (!_api.configured) return;
-    final stream = EventStream(_api);
-    _eventStream = stream;
-    _eventSub = stream.start().listen(
+  /// 待办状态流转。`method` 取 `todos.complete|cancel|restore|rename|postpone`。
+  Future<bool> todoAction(
+    String method, {
+    required String id,
+    String? due,
+    String? title,
+  }) async {
+    final transport = _transport;
+    if (transport == null) return false;
+    try {
+      await transport.call(method, {'id': id, 'due': ?due, 'title': ?title});
+      await refreshTodos();
+      return true;
+    } on TransportException catch (error) {
+      lastError = _describe(error);
+      await refreshTodos();
+      return false;
+    }
+  }
+
+  Future<bool> createTodo({
+    required String title,
+    int? dueAt,
+    String priority = 'normal',
+  }) async {
+    final transport = _transport;
+    if (transport == null) return false;
+    try {
+      await transport.call('todos.create', {
+        'title': title,
+        'priority': priority,
+        'due_at': ?dueAt,
+      });
+      await refreshTodos();
+      return true;
+    } on TransportException catch (error) {
+      lastError = _describe(error);
+      return false;
+    }
+  }
+
+  void _listenEvents() {
+    final transport = _transport;
+    if (transport == null) return;
+    _eventSub?.cancel();
+    _eventSub = transport.events().listen(
       (event) {
         eventsOnline = true;
-        // 只保留最近 200 条：事件流是「看最近发生了什么」，不是归档。
-        events = [event, ...events].take(200).toList();
-        // 任务/交互相关事件顺手刷新对应列表，避免额外轮询。
-        if (event.kind.contains('interaction')) {
+        final kind = event.type;
+        // FFI 事件是「某类数据变了」的提示；SSE 是具体业务事件。
+        // 两者都只触发重拉，不直接改数据。
+        if (kind.contains('interaction')) {
           refreshInteractions();
-        } else if (event.taskId != null) {
+        } else if (kind.contains('todo')) {
+          refreshTodos();
+        } else if (kind.contains('calendar')) {
+          // 日历页还没做；先不触发。
+        } else if (kind.contains('task') || event.data != null) {
           refreshTasks();
+          if (event.data != null) {
+            events = [
+              DomainEvent.fromJson(event.data!),
+              ...events,
+            ].take(200).toList();
+          }
         }
         notifyListeners();
       },
       onError: (Object error) {
         eventsOnline = false;
-        if (error is ApiException && error.unauthorized) {
-          lastError = 'token 无效或已过期（检查 --dart-define=RU41_TOKEN）';
-        }
+        if (error is TransportException) lastError = _describe(error);
         notifyListeners();
       },
       onDone: () {
@@ -177,19 +310,28 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  String _describe(ApiException error) {
-    if (error.statusCode == 0) return '连不上 ${_api.baseUrl}：${error.code}';
-    if (error.unauthorized) {
-      return '401 未认证（检查 --dart-define=RU41_TOKEN）';
+  List<T> _decodeList<T>(dynamic raw, T Function(Map<String, dynamic>) parse) =>
+      (raw as List?)?.whereType<Map<String, dynamic>>().map(parse).toList() ??
+      <T>[];
+
+  String _describe(TransportException error) {
+    if (error.code == 'unauthorized') {
+      return '401 未认证（检查 RU41_TOKEN）';
     }
-    return '${error.statusCode} ${error.code}';
+    if (error.code == 'busy' && error.retryable) {
+      return '后端忙，请稍后重试';
+    }
+    if (error.statusCode == null) {
+      return '${error.code}：${error.message}';
+    }
+    return '${error.statusCode} ${error.code}'
+        '${error.message.isEmpty ? '' : '：${error.message}'}';
   }
 
   @override
   void dispose() {
-    _eventStream?.close();
     _eventSub?.cancel();
-    _api.close();
+    _transport?.dispose();
     super.dispose();
   }
 }

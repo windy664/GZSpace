@@ -21,6 +21,28 @@ flutter build apk         # 安卓
 不传 `--dart-define` 时默认连 `http://192.168.1.223:4141`，不带 token；
 后端要求认证的话，界面会直接显示 401，不会假装连上。
 
+### 两种传输
+
+同一份 `Transport` 接口有两种实现，方法名和 JSON 完全一致：
+
+| 模式 | 配置 | 说明 |
+|---|---|---|
+| HTTP + SSE（默认） | `RU41_BASE_URL` / `RU41_TOKEN` | 连远端或本机的 `ru41 serve` |
+| C ABI（FFI） | `RU41_TRANSPORT=ffi`、`RU41_FFI_LIB`、`RU41_FFI_DB` | 本机瘦核心，不跑 Agent/插件 |
+
+```bash
+# 先构建后端瘦核心
+cargo build --release --manifest-path ~/Projects/Ru41/crates/ru41-ffi/Cargo.toml
+
+flutter run -d linux \
+  --dart-define=RU41_TRANSPORT=ffi \
+  --dart-define=RU41_FFI_LIB=$HOME/Projects/Ru41/crates/ru41-ffi/target/release/libru41_ffi.so \
+  --dart-define=RU41_FFI_DB=$HOME/.local/share/gzspace/state.db
+```
+
+FFI 的句柄由专用 worker isolate 持有（Dart 的 `Pointer` 不能跨 isolate），
+UI 与它之间只传 JSON 字符串。
+
 五端构建由 GitHub Actions 完成（`.github/workflows/ci.yml`）。
 
 ## 结构

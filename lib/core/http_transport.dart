@@ -1,0 +1,187 @@
+/// HTTP 传输：Ru41 的 `/api/v1` + SSE。
+///
+/// 方法名与 FFI 完全一致（见 `docs/ffi-api.md` §6.2），所以上层切换传输时
+/// 不需要改任何解析逻辑。
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'api_client.dart';
+import 'models.dart';
+import 'transport.dart';
+
+class HttpTransport implements Ru41Transport {
+  HttpTransport({
+    required String baseUrl,
+    String token = '',
+    http.Client? client,
+  }) : baseUrl = ApiClient.normalizeBaseUrl(baseUrl),
+       token = token.trim(),
+       _client = client ?? http.Client();
+
+  final String baseUrl;
+  final String token;
+  final http.Client _client;
+
+  final _events = StreamController<TransportEvent>.broadcast();
+  StreamSubscription<DomainEvent>? _sse;
+  EventStream? _stream;
+  bool _disposed = false;
+
+  @override
+  String get label => baseUrl;
+
+  Map<String, String> get _headers => {
+    if (token.isNotEmpty) 'authorization': 'Bearer $token',
+    'accept': 'application/json',
+  };
+
+  Uri _uri(String path, [Map<String, String>? query]) =>
+      Uri.parse('$baseUrl$path').replace(queryParameters: query);
+
+  Future<dynamic> _send(
+    String method,
+    Uri uri, {
+    Map<String, dynamic>? body,
+  }) async {
+    final request = http.Request(method, uri)..headers.addAll(_headers);
+    if (body != null) {
+      request.headers['content-type'] = 'application/json';
+      request.body = jsonEncode(body);
+    }
+    final streamed = await _client.send(request);
+    final response = await http.Response.fromStream(streamed);
+    final decoded = response.body.isEmpty
+        ? null
+        : jsonDecode(utf8.decode(response.bodyBytes));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw parseErrorBody(response.statusCode, decoded);
+    }
+    return decoded;
+  }
+
+  @override
+  Future<dynamic> call(String method, [Map<String, dynamic>? params]) {
+    final p = params ?? const <String, dynamic>{};
+    // ignore: avoid_dynamic_calls
+    return switch (method) {
+      'meta.status' => Future.value(null),
+      'todos.list' => _send(
+        'GET',
+        _uri('/api/v1/todos', {
+          if (p['view'] != null) 'view': '${p['view']}',
+          if (p['limit'] != null) 'limit': '${p['limit']}',
+        }),
+      ),
+      'todos.overview' => _send(
+        'GET',
+        _uri('/api/v1/todos/overview', {
+          if (p['limit'] != null) 'limit': '${p['limit']}',
+        }),
+      ),
+      'todos.create' => _send('POST', _uri('/api/v1/todos'), body: p),
+      'todos.complete' => _todoAction(p, 'complete'),
+      'todos.cancel' => _todoAction(p, 'cancel'),
+      'todos.restore' => _todoAction(p, 'restore'),
+      'todos.postpone' => _todoAction(p, 'postpone'),
+      'todos.rename' => _todoAction(p, 'rename'),
+      'calendar.list' => _send(
+        'GET',
+        _uri('/api/v1/calendar', {
+          if (p['days'] != null) 'days': '${p['days']}',
+          if (p['limit'] != null) 'limit': '${p['limit']}',
+        }),
+      ),
+      'calendar.today' => _send('GET', _uri('/api/v1/calendar/today')),
+      'calendar.conflicts' => _send(
+        'GET',
+        _uri('/api/v1/calendar/conflicts', {
+          if (p['start'] != null) 'start': '${p['start']}',
+          if (p['end'] != null) 'end': '${p['end']}',
+        }),
+      ),
+      'calendar.create' => _send('POST', _uri('/api/v1/calendar'), body: p),
+      'calendar.cancel' => _send(
+        'POST',
+        _uri('/api/v1/calendar/${Uri.encodeComponent('${p['id']}')}/cancel'),
+      ),
+      'tasks.list' => _send(
+        'GET',
+        _uri('/api/v1/tasks', {
+          if (p['limit'] != null) 'limit': '${p['limit']}',
+        }),
+      ),
+      'tasks.get' => _send(
+        'GET',
+        _uri('/api/v1/tasks/${Uri.encodeComponent('${p['id']}')}'),
+      ),
+      'tasks.enqueue' => _send('POST', _uri('/api/v1/tasks'), body: p),
+      'tasks.cancel' => _send(
+        'POST',
+        _uri('/api/v1/tasks/${Uri.encodeComponent('${p['id']}')}/cancel'),
+      ),
+      'tasks.retry' => _send(
+        'POST',
+        _uri('/api/v1/tasks/${Uri.encodeComponent('${p['id']}')}/retry'),
+      ),
+      'interactions.list' => _send('GET', _uri('/api/v1/interactions')),
+      'interactions.reply' => _send(
+        'POST',
+        _uri(
+          '/api/v1/interactions/'
+          '${Uri.encodeComponent('${p['id']}')}/reply',
+        ),
+        body: p['response'] as Map<String, dynamic>? ?? const {},
+      ),
+      _ => Future.error(
+        TransportException('unknown_method', 'HTTP 没有实现 $method'),
+      ),
+    };
+  }
+
+  Future<dynamic> _todoAction(Map<String, dynamic> p, String action) {
+    final id = Uri.encodeComponent('${p['id']}');
+    final body = <String, dynamic>{
+      if (p['due'] != null) 'due': p['due'],
+      if (p['title'] != null) 'title': p['title'],
+    };
+    return _send(
+      'POST',
+      _uri('/api/v1/todos/$id/$action'),
+      body: body.isEmpty ? null : body,
+    );
+  }
+
+  @override
+  Stream<TransportEvent> events() {
+    _ensureSse();
+    return _events.stream;
+  }
+
+  void _ensureSse() {
+    if (_sse != null || _disposed) return;
+    final stream = EventStream(ApiClient(baseUrl: baseUrl, token: token));
+    _stream = stream;
+    _sse = stream.start().listen(
+      (event) => _events.add(
+        TransportEvent(type: event.kind, at: null, data: event.toJson()),
+      ),
+      onError: (Object _) {
+        // EventStream 自己会退避重连；这里只标记一次，界面靠重拉兜底。
+      },
+    );
+  }
+
+  @override
+  Future<void> dispose() async {
+    _disposed = true;
+    await _sse?.cancel();
+    _sse = null;
+    _stream?.close();
+    _client.close();
+    await _events.close();
+  }
+}

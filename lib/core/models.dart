@@ -112,6 +112,19 @@ class DomainEvent {
   final int? attemptId;
   final String? runId;
 
+  /// 序列化回 JSON：两种传输共用同一份事件形状。
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'version': version,
+    'kind': kind,
+    'occurred_at': occurredAt,
+    'resource_id': resourceId,
+    'status': status,
+    if (taskId != null) 'task_id': taskId,
+    if (attemptId != null) 'attempt_id': attemptId,
+    if (runId != null) 'run_id': runId,
+  };
+
   factory DomainEvent.fromJson(Map<String, dynamic> json) => DomainEvent(
     id: (json['id'] as num).toInt(),
     version: (json['version'] as num?)?.toInt() ?? 0,

@@ -4,6 +4,7 @@ import '../core/app_controller.dart';
 import 'events_view.dart';
 import 'interactions_view.dart';
 import 'tasks_view.dart';
+import 'todos_view.dart';
 
 /// 主界面。宽屏用 NavigationRail，窄屏用 NavigationBar —— 同一份内容，
 /// 只换导航外壳。
@@ -30,6 +31,7 @@ class _HomePageState extends State<HomePage> {
             .where((item) => item.pending && !item.expired)
             .length;
         final pages = <Widget>[
+          TodosView(controller: controller),
           TasksView(controller: controller),
           InteractionsView(controller: controller),
           EventsView(controller: controller),
@@ -57,6 +59,11 @@ class _HomePageState extends State<HomePage> {
                         onRefresh: controller.refreshAll,
                       ),
                       destinations: [
+                        const NavigationRailDestination(
+                          icon: Icon(Icons.checklist_outlined),
+                          selectedIcon: Icon(Icons.checklist),
+                          label: Text('待办'),
+                        ),
                         const NavigationRailDestination(
                           icon: Icon(Icons.task_alt_outlined),
                           selectedIcon: Icon(Icons.task_alt),
@@ -90,6 +97,11 @@ class _HomePageState extends State<HomePage> {
                 onDestinationSelected: (value) =>
                     setState(() => _index = value),
                 destinations: [
+                  const NavigationDestination(
+                    icon: Icon(Icons.checklist_outlined),
+                    selectedIcon: Icon(Icons.checklist),
+                    label: '待办',
+                  ),
                   const NavigationDestination(
                     icon: Icon(Icons.task_alt_outlined),
                     selectedIcon: Icon(Icons.task_alt),

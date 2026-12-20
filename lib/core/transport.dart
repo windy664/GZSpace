@@ -1,0 +1,77 @@
+/// 传输抽象：HTTP 与 C ABI 是同一份接口的两种实现。
+///
+/// 契约见 Ru41 `docs/ffi-api.md` §0：**成功响应的 JSON 与 HTTP 逐字段相同**，
+/// 所以上层只认方法名和 JSON，不关心底层走 socket 还是 FFI。
+library;
+
+/// 统一错误：`code` 是稳定的字符串（`not_found` / `busy` …），
+/// `retryable` 表示「同一请求稍后重试可能成功」。
+class TransportException implements Exception {
+  const TransportException(
+    this.code,
+    this.message, {
+    this.retryable = false,
+    this.statusCode,
+  });
+
+  final String code;
+  final String message;
+  final bool retryable;
+
+  /// 只有 HTTP 有；FFI 为 null。
+  final int? statusCode;
+
+  bool get unauthorized => code == 'unauthorized';
+
+  @override
+  String toString() => 'TransportException($code, $message)';
+}
+
+/// 变更信号。两种来源归一到同一个形状：
+/// - HTTP：SSE 的 `DomainEvent`（`type` = `kind`，`data` 为完整事件）
+/// - FFI：`todos.changed` 这类通知（`data` 为 null）
+///
+/// 界面收到后**重新拉数据**，不要拿它当数据源。
+class TransportEvent {
+  const TransportEvent({required this.type, this.at, this.data});
+
+  final String type;
+  final int? at;
+  final Map<String, dynamic>? data;
+}
+
+/// 传输层接口。
+abstract class Ru41Transport {
+  /// 展示用标识，例如 `http://192.168.1.223:4141` 或 `ffi:/data/state.db`。
+  String get label;
+
+  /// 调用一个方法。`params` 省略等价于 `{}`。
+  ///
+  /// 返回值是解码后的 JSON（`List` 或 `Map`）。
+  Future<dynamic> call(String method, [Map<String, dynamic>? params]);
+
+  /// 变更事件流。HTTP 是 SSE（带断线续传），FFI 只有同 handle 的写操作。
+  Stream<TransportEvent> events();
+
+  Future<void> dispose();
+}
+
+/// 把后端返回的错误体解析成 [TransportException]。
+///
+/// 文档 §7.2 定的是 `{"error":{"code","message","retryable"}}`；为了让前后端
+/// 灰度期不互相卡住，这里同时兼容旧的 `{"error":"string"}` 形态。
+TransportException parseErrorBody(int statusCode, dynamic body) {
+  final error = body is Map ? body['error'] : null;
+  if (error is Map) {
+    return TransportException(
+      error['code'] as String? ?? 'http_$statusCode',
+      error['message'] as String? ?? '',
+      retryable: error['retryable'] as bool? ?? false,
+      statusCode: statusCode,
+    );
+  }
+  if (error is String) {
+    return TransportException(error, error, statusCode: statusCode);
+  }
+  return TransportException('http_$statusCode', '', statusCode: statusCode);
+}
