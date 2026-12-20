@@ -237,6 +237,43 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void renameConversation(String id, String title) {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty) return;
+    for (final item in conversations) {
+      if (item.id == id) {
+        item.title = trimmed;
+        item.updatedAt = DateTime.now().millisecondsSinceEpoch;
+      }
+    }
+    _store.saveConversations(conversations);
+    notifyListeners();
+  }
+
+  void renameWorkspace(String id, String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+    workspaces = [
+      for (final item in workspaces)
+        item.id == id ? Workspace(id: item.id, name: trimmed) : item,
+    ];
+    _persistUi();
+    notifyListeners();
+  }
+
+  /// 删除工作区：其中的会话回到「未归类」，不删除会话本身。
+  void deleteWorkspace(String id) {
+    if (id == 'default') return;
+    workspaces = workspaces.where((item) => item.id != id).toList();
+    for (final item in conversations) {
+      if (item.workspaceId == id) item.workspaceId = '';
+    }
+    if (workspaceId == id) workspaceId = '';
+    _store.saveConversations(conversations);
+    _persistUi();
+    notifyListeners();
+  }
+
   void deleteConversation(String id) {
     conversations.removeWhere((item) => item.id == id);
     if (_activeId == id) {

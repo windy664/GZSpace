@@ -21,6 +21,7 @@ class ChatView extends StatefulWidget {
 
 class _ChatViewState extends State<ChatView> {
   final _scroll = ScrollController();
+  final _composerKey = GlobalKey<_ComposerState>();
   int _lastCount = 0;
   bool _atBottom = true;
 
@@ -104,6 +105,8 @@ class _ChatViewState extends State<ChatView> {
                               .where((item) => item.pending && !item.expired)
                               .toList(),
                           onReply: controller.reply,
+                          onEdit: (text) =>
+                              _composerKey.currentState?.setDraft(text),
                         ),
                 ),
                 if (!_atBottom && controller.chat.isNotEmpty)
@@ -115,7 +118,7 @@ class _ChatViewState extends State<ChatView> {
               ],
             ),
           ),
-          _Composer(controller: controller),
+          _Composer(key: _composerKey, controller: controller),
         ],
       ),
     );
@@ -387,6 +390,7 @@ class _Turns extends StatelessWidget {
     required this.onRetry,
     required this.approvals,
     required this.onReply,
+    required this.onEdit,
   });
 
   final List<ChatTurn> turns;
@@ -394,6 +398,7 @@ class _Turns extends StatelessWidget {
   final void Function(int taskId) onRetry;
   final List<Interaction> approvals;
   final Future<bool> Function(String id, dynamic response) onReply;
+  final void Function(String text) onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -423,6 +428,7 @@ class _Turns extends StatelessWidget {
                     onRetry: turn.taskId != null && turn.failed
                         ? () => onRetry(turn.taskId!)
                         : null,
+                    onEdit: () => onEdit(turn.text),
                   ),
                   ?cards,
                 ],
@@ -477,10 +483,11 @@ class _FadeSlideInState extends State<_FadeSlideIn>
 }
 
 class _TurnView extends StatefulWidget {
-  const _TurnView({required this.turn, this.onRetry});
+  const _TurnView({required this.turn, this.onRetry, this.onEdit});
 
   final ChatTurn turn;
   final VoidCallback? onRetry;
+  final VoidCallback? onEdit;
 
   @override
   State<_TurnView> createState() => _TurnViewState();
@@ -495,21 +502,58 @@ class _TurnViewState extends State<_TurnView> {
     final theme = Theme.of(context);
 
     if (turn.role == ChatRole.user) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 8, bottom: 12),
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 517),
-            padding: const EdgeInsets.fromLTRB(8, 8, 6, 8),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: SelectableText(
-              turn.text,
-              style: theme.textTheme.bodyLarge?.copyWith(height: 1.5),
-            ),
+      return MouseRegion(
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Container(
+                constraints: const BoxConstraints(maxWidth: 517),
+                padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: SelectableText(
+                  turn.text,
+                  style: theme.textTheme.bodyLarge?.copyWith(height: 1.5),
+                ),
+              ),
+              const SizedBox(height: 4),
+              AnimatedOpacity(
+                opacity: _hover ? 1 : 0,
+                duration: const Duration(milliseconds: 140),
+                child: IgnorePointer(
+                  ignoring: !_hover,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _ActionButton(
+                        icon: Icons.copy_outlined,
+                        tooltip: '复制',
+                        onTap: () {
+                          Clipboard.setData(ClipboardData(text: turn.text));
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(
+                              const SnackBar(content: Text('已复制')),
+                            );
+                        },
+                      ),
+                      if (widget.onEdit != null)
+                        _ActionButton(
+                          icon: Icons.edit_outlined,
+                          tooltip: '编辑并重新发送',
+                          onTap: widget.onEdit!,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -719,7 +763,7 @@ class _RunningState extends State<_Running>
 // ---------------------------------------------------------------------------
 
 class _Composer extends StatefulWidget {
-  const _Composer({required this.controller});
+  const _Composer({super.key, required this.controller});
 
   final AppController controller;
 
@@ -750,6 +794,15 @@ class _ComposerState extends State<_Composer> {
     _text.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  /// 由「编辑并重发」调用：把内容放回输入框并聚焦。
+  void setDraft(String text) {
+    _text.text = text;
+    _text.selection = TextSelection.collapsed(offset: text.length);
+    _historyIndex = -1;
+    _draft = '';
+    _focus.requestFocus();
   }
 
   void _send() {
