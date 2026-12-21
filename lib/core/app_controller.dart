@@ -114,9 +114,25 @@ class AppController extends ChangeNotifier {
   /// 只在主题变化时通知，避免整棵 MaterialApp 跟着数据刷新重建。
   final themeModeNotifier = ValueNotifier<AppThemeMode>(AppThemeMode.system);
 
-  /// 工作区（Codex 的 Project）。
-  List<Workspace> workspaces = [];
+  /// 工作区（Codex 的 Project）。默认工作区始终存在。
+  List<Workspace> workspaces = [const Workspace(id: 'default', name: '默认')];
   String workspaceId = '';
+
+  /// 某个工作区下的会话（默认工作区包含空串历史数据）。
+  List<Conversation> conversationsIn(String id) {
+    final items = conversations.where((item) {
+      if (id == 'default') {
+        return item.workspaceId.isEmpty || item.workspaceId == 'default';
+      }
+      return item.workspaceId == id;
+    }).toList();
+    items.sort((a, b) {
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      if (a.order != b.order) return a.order.compareTo(b.order);
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
+    return items;
+  }
 
   /// 当前对话所属的工作区名（没有对话时回落到当前筛选）。
   String get activeWorkspaceName {
