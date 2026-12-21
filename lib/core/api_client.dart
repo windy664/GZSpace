@@ -211,9 +211,11 @@ class ApiClient {
 /// 后端游标是数据库自增 id：断线时带上最后一条事件 id，重连后从下一条
 /// 继续；`events_unavailable` 不推进游标，这类事件直接丢弃即可。
 class EventStream {
-  EventStream(this.client, {int startAfter = 0}) : _after = startAfter;
+  EventStream(this._clientFactory, {int startAfter = 0}) : _after = startAfter;
 
-  final ApiClient client;
+  /// 每次重连都新建一个客户端，用完关闭 —— 否则重连会把旧连接挂死，
+  /// 在服务端表现为「连接数不断上涨 + 每连接 500ms 轮询」。
+  final ApiClient Function() _clientFactory;
   int _after;
   String? _lastEventId;
   bool _closed = false;
@@ -221,11 +223,15 @@ class EventStream {
   Stream<DomainEvent> start() async* {
     var backoff = const Duration(seconds: 1);
     while (!_closed) {
+      final client = _clientFactory();
+      var received = false;
+      var startedAt = DateTime.now();
       try {
         await for (final frame in client.events(
           after: _after,
           lastEventId: _lastEventId,
         )) {
+          received = true;
           backoff = const Duration(seconds: 1);
           if (frame.event == 'events_unavailable') continue;
           final decoded = _tryDecode(frame.data);
@@ -238,10 +244,18 @@ class EventStream {
       } on ApiException catch (error) {
         // 认证失败重连也没有意义，交给上层提示。
         if (error.unauthorized) rethrow;
+      } finally {
+        client.close();
       }
       if (_closed) break;
+      final lived = DateTime.now().difference(startedAt);
       await Future<void>.delayed(backoff);
-      final next = backoff.inSeconds * 2;
+      // 连接没活过 2 秒（服务端立即断开）时，退避至少翻到 5 秒，
+      // 避免每秒一次的重连风暴。
+      var next = backoff.inSeconds * 2;
+      if (!received && lived < const Duration(seconds: 2) && next < 5) {
+        next = 5;
+      }
       backoff = Duration(seconds: next > 30 ? 30 : next);
     }
   }

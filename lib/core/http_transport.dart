@@ -176,7 +176,9 @@ class HttpTransport implements Ru41Transport {
 
   void _ensureSse() {
     if (_sse != null || _disposed) return;
-    final stream = EventStream(ApiClient(baseUrl: baseUrl, token: token));
+    final stream = EventStream(
+      () => ApiClient(baseUrl: baseUrl, token: token, client: http.Client()),
+    );
     _stream = stream;
     _sse = stream.start().listen(
       (event) => _events.add(

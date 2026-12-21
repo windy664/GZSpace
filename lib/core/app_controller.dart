@@ -877,20 +877,31 @@ class AppController extends ChangeNotifier {
     final transport = _transport;
     if (transport == null) return;
     _eventSub?.cancel();
+    final startedAt = DateTime.now();
     _eventSub = transport.events().listen(
       (event) {
         eventsOnline = true;
         final kind = event.type;
+
+        // SSE 首次连接会从游标 0 重放全部历史事件；历史事件不该触发刷新，
+        // 否则一次重放就是成百上千个并发请求。
+        final at = event.at;
+        if (at != null) {
+          final occurred = DateTime.fromMillisecondsSinceEpoch(at * 1000);
+          final stale = occurred.isBefore(
+            startedAt.subtract(const Duration(seconds: 5)),
+          );
+          if (stale) return;
+        }
+
         // FFI 事件是「某类数据变了」的提示；SSE 是具体业务事件。
-        // 两者都只触发重拉，不直接改数据。
+        // 两者都只触发重拉，且合并到同一个节流窗口里。
         if (kind.contains('interaction')) {
-          refreshInteractions();
+          _scheduleRefresh(interactions: true);
         } else if (kind.contains('todo')) {
-          refreshTodos();
-        } else if (kind.contains('calendar')) {
-          // 日历页还没做；先不触发。
+          _scheduleRefresh(todos: true);
         } else if (kind.contains('task') || event.data != null) {
-          refreshTasks();
+          _scheduleRefresh(tasks: true);
           if (event.data != null) {
             events = [
               DomainEvent.fromJson(event.data!),
@@ -919,6 +930,32 @@ class AppController extends ChangeNotifier {
       (raw as List?)?.whereType<Map<String, dynamic>>().map(parse).toList() ??
       <T>[];
 
+  Timer? _refreshTimer;
+  bool _needTasks = false;
+  bool _needInteractions = false;
+  bool _needTodos = false;
+
+  /// 把短时间内的多条事件合并成一次刷新。
+  void _scheduleRefresh({
+    bool tasks = false,
+    bool interactions = false,
+    bool todos = false,
+  }) {
+    _needTasks |= tasks;
+    _needInteractions |= interactions;
+    _needTodos |= todos;
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer(const Duration(milliseconds: 400), () {
+      final needTasks = _needTasks;
+      final needInteractions = _needInteractions;
+      final needTodos = _needTodos;
+      _needTasks = _needInteractions = _needTodos = false;
+      if (needTasks) refreshTasks();
+      if (needInteractions) refreshInteractions();
+      if (needTodos) refreshTodos();
+    });
+  }
+
   String _describe(Object error) {
     if (error is! TransportException) {
       return '请求失败：$error';
@@ -941,6 +978,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
     themeModeNotifier.dispose();
     _persist?.cancel();
     _chatPoll?.cancel();
