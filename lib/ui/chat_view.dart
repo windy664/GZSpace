@@ -394,8 +394,15 @@ class _Turns extends StatelessWidget {
       itemCount: turns.length,
       itemBuilder: (context, index) {
         final turn = turns[index];
-        final cards = index == anchor && approvals.isNotEmpty
-            ? _ApprovalCards(approvals: approvals, onReply: onReply)
+        // 优先按 task_id 精确归属；旧记录没有 task_id 时落到最后一条助手回合。
+        final mine = approvals
+            .where((item) => item.taskId != null && item.taskId == turn.taskId)
+            .toList();
+        final orphans = index == anchor
+            ? approvals.where((item) => item.taskId == null).toList()
+            : const <Interaction>[];
+        final cards = mine.isNotEmpty || orphans.isNotEmpty
+            ? _ApprovalCards(approvals: [...mine, ...orphans], onReply: onReply)
             : null;
         return RepaintBoundary(
           child: Center(

@@ -165,6 +165,7 @@ class Interaction {
     required this.status,
     required this.options,
     required this.expiresAt,
+    this.taskId,
     this.summary,
     this.detail,
     this.response,
@@ -177,6 +178,9 @@ class Interaction {
 
   /// Unix 秒。
   final int expiresAt;
+
+  /// 所属任务；后端会从 run 记录补齐，前端据此把卡片挂到对应回合。
+  final int? taskId;
   final String? summary;
   final dynamic detail;
   final dynamic response;
@@ -210,6 +214,7 @@ class Interaction {
       status: json['status'] as String? ?? 'pending',
       options: json['options'] as List? ?? const [],
       expiresAt: (json['expires_at'] as num?)?.toInt() ?? 0,
+      taskId: (json['task_id'] as num?)?.toInt(),
       summary: json['summary'] as String?,
       detail: json['detail'],
       response: json['response'],
