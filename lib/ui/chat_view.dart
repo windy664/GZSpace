@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_controller.dart';
 import '../core/chat.dart';
 import '../core/models.dart';
+import 'app_menu.dart';
 
 /// 首页：对话。参照 Codex 桌面 App —— 纯白、无边框、双层输入卡、居中的空态。
 class ChatView extends StatefulWidget {
@@ -967,7 +968,7 @@ class _ComposerState extends State<_Composer> {
                             onTap: () {},
                           ),
                           const SizedBox(width: 4),
-
+                          _AccessModeChip(controller: widget.controller),
                           const Spacer(),
                           if (widget.controller.backends.isNotEmpty)
                             _BackendChip(controller: widget.controller)
@@ -1523,6 +1524,103 @@ class _ThinkingBlockState extends State<_ThinkingBlock> {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// 原生权限选项（Codex：read-only / workspace-write / full-access）。
+/// 后端没声明选项（pi）时不显示。
+class _AccessModeChip extends StatelessWidget {
+  const _AccessModeChip({required this.controller});
+
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final options = controller.accessModeOptions;
+    if (options.isEmpty) return const SizedBox.shrink();
+
+    final selectedId = controller.selectedAccessMode;
+    AccessModeOption? selected;
+    for (final item in options) {
+      if (item.id == selectedId) selected = item;
+    }
+
+    return PopupMenuButton<String>(
+      tooltip: '任务权限（底座原生选项）',
+      position: PopupMenuPosition.over,
+      color: theme.colorScheme.surface,
+      elevation: 8,
+      shape: appMenuShape(context),
+      menuPadding: const EdgeInsets.symmetric(vertical: 6),
+      onSelected: (value) =>
+          controller.setAccessMode(value == '__default' ? null : value),
+      itemBuilder: (context) => [
+        const PopupMenuItem(
+          value: '__default',
+          height: 44,
+          child: Text('默认权限'),
+        ),
+        for (final option in options)
+          PopupMenuItem(
+            value: option.id,
+            height: 52,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(option.label),
+                      if (option.native != null)
+                        Text(
+                          option.native!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (option.id == selectedId)
+                  Icon(Icons.check, size: 16, color: theme.colorScheme.primary),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(8, 5, 6, 5),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.shield_outlined,
+              size: 14,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              selected?.label ?? '默认权限',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            Icon(
+              Icons.keyboard_arrow_down,
+              size: 15,
+              color: theme.colorScheme.outline,
+            ),
+          ],
+        ),
       ),
     );
   }

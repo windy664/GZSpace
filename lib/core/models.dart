@@ -67,6 +67,24 @@ class TaskItem {
   );
 }
 
+/// 底座声明的原生权限选项（Codex：sandbox 三种）。
+class AccessModeOption {
+  const AccessModeOption({required this.id, required this.label, this.native});
+
+  final String id;
+  final String label;
+
+  /// 原生参数（展示用，例如 `sandbox=read-only`）。
+  final String? native;
+
+  factory AccessModeOption.fromJson(Map<String, dynamic> json) =>
+      AccessModeOption(
+        id: json['id'] as String? ?? '',
+        label: json['label'] as String? ?? json['id'] as String? ?? '',
+        native: json['native'] as String?,
+      );
+}
+
 /// 已注册的 Agent 底座（界面上按「模型」展示）。
 class BackendInfo {
   const BackendInfo({
@@ -76,6 +94,7 @@ class BackendInfo {
     this.description,
     this.supportsResume = false,
     this.supportsAccessModes = false,
+    this.accessModes = const [],
   });
 
   /// 路由键（codex / pi …），`tasks.enqueue` 用的是它。
@@ -92,6 +111,9 @@ class BackendInfo {
   /// 底座是否声明了任务级权限模式（Codex 为 true，pi 为 false）。
   final bool supportsAccessModes;
 
+  /// 原生权限选项；为空表示不支持（pi）。
+  final List<AccessModeOption> accessModes;
+
   /// 界面上显示什么：优先模型名。
   String get label {
     final value = model?.trim();
@@ -105,6 +127,12 @@ class BackendInfo {
     description: json['description'] as String?,
     supportsResume: json['supports_resume'] as bool? ?? false,
     supportsAccessModes: json['supports_access_modes'] as bool? ?? false,
+    accessModes:
+        (json['access_modes'] as List?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(AccessModeOption.fromJson)
+            .toList() ??
+        const [],
   );
 }
 

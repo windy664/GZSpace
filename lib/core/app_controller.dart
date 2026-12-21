@@ -112,8 +112,11 @@ class AppController extends ChangeNotifier {
   /// 主题：跟随系统 / 浅色 / 深色。
   AppThemeMode themeMode = AppThemeMode.system;
 
-  /// 执行模式（计划 / 变更前确认 / 自主 / 完全访问）。
+  /// 旧的四模式字段（后端不支持，保留迁移）。
   AccessMode accessMode = AccessMode.auto;
+
+  /// 当前选中的原生权限项 id；空表示用后端默认。
+  String? selectedAccessMode;
 
   /// 只在主题变化时通知，避免整棵 MaterialApp 跟着数据刷新重建。
   final themeModeNotifier = ValueNotifier<AppThemeMode>(AppThemeMode.system);
@@ -270,6 +273,7 @@ class AppController extends ChangeNotifier {
         _ => AppThemeMode.system,
       };
       themeModeNotifier.value = themeMode;
+      selectedAccessMode = ui.accessModeId.isEmpty ? null : ui.accessModeId;
       accessMode = switch (ui.accessMode) {
         'plan' => AccessMode.plan,
         'confirm' => AccessMode.confirm,
@@ -295,6 +299,7 @@ class AppController extends ChangeNotifier {
         sidebarCollapsed: sidebarCollapsed,
         workspaceId: workspaceId,
         workspaces: workspaces,
+        accessModeId: selectedAccessMode ?? '',
         accessMode: switch (accessMode) {
           AccessMode.plan => 'plan',
           AccessMode.confirm => 'confirm',
@@ -328,8 +333,18 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setAccessMode(AccessMode mode) {
-    accessMode = mode;
+  /// 当前底座可用的原生权限选项（pi 为空 → 不显示菜单）。
+  List<AccessModeOption> get accessModeOptions {
+    final id = activeBackend;
+    if (id == null) return const [];
+    for (final item in backends) {
+      if (item.id == id) return item.accessModes;
+    }
+    return const [];
+  }
+
+  void setAccessMode(String? id) {
+    selectedAccessMode = (id == null || id.isEmpty) ? null : id;
     _persistUi();
     notifyListeners();
   }
@@ -635,6 +650,7 @@ class AppController extends ChangeNotifier {
         'key': key,
         'prompt': prompt,
         'backend': backend ?? selectedBackend,
+        if (selectedAccessMode != null) 'access_mode': selectedAccessMode,
       });
       final task = result is Map<String, dynamic>
           ? TaskItem.fromJson(result)
@@ -710,6 +726,8 @@ class AppController extends ChangeNotifier {
       final result = await transport.call('tasks.enqueue', {
         'key': key,
         'prompt': prompt,
+        'backend': selectedBackend,
+        if (selectedAccessMode != null) 'access_mode': selectedAccessMode,
       });
       if (result is Map<String, dynamic>) {
         final task = TaskItem.fromJson(result);
