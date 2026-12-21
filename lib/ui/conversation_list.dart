@@ -213,6 +213,7 @@ class _ConversationListState extends State<ConversationList> {
                         key: ValueKey(conversation.id),
                         index: index,
                         child: _Row(
+                          index: index,
                           conversation: conversation,
                           workspaceName: _workspaceName(
                             controller,
@@ -459,6 +460,7 @@ class _WorkspaceRowState extends State<_WorkspaceRow> {
 
 class _Row extends StatefulWidget {
   const _Row({
+    required this.index,
     required this.conversation,
     required this.selected,
     this.workspaceName,
@@ -470,6 +472,7 @@ class _Row extends StatefulWidget {
     required this.onDelete,
   });
 
+  final int index;
   final Conversation conversation;
   final bool selected;
   final String? workspaceName;
@@ -514,6 +517,26 @@ class _RowState extends State<_Row> {
           ),
           child: Row(
             children: [
+              // 悬停出现、按下即拖的手柄；整行长按也能拖。
+              SizedBox(
+                width: 16,
+                child: ReorderableDragStartListener(
+                  index: widget.index,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.grab,
+                    child: Tooltip(
+                      message: '按住拖动排序（整行长按也可）',
+                      child: Icon(
+                        Icons.drag_indicator,
+                        size: 14,
+                        color: _hover
+                            ? theme.colorScheme.onSurfaceVariant
+                            : theme.colorScheme.outline.withValues(alpha: 0.7),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               Expanded(
                 child: Row(
                   children: [
