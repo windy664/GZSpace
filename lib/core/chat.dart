@@ -22,6 +22,17 @@ class Workspace {
   );
 }
 
+/// 一次工具调用（来自 run.tool 事件）。
+class ToolCall {
+  ToolCall({required this.name, this.status = 'running', this.detail});
+
+  final String name;
+  String status;
+  String? detail;
+
+  bool get running => status == 'running' || status == 'start';
+}
+
 /// 一个会话（Codex 的 thread）。
 ///
 /// 标题取第一条用户消息的前 28 个字；空会话显示「新对话」。
@@ -90,6 +101,12 @@ class ChatTurn {
 
   /// 任务状态（仅助手回合有意义）。
   TaskStatus? status;
+
+  /// 流式思考片段（run.thinking 事件累积）。
+  String thinking = '';
+
+  /// 工具调用（run.tool 事件）。
+  final List<ToolCall> tools = [];
 
   bool get running =>
       role == ChatRole.assistant && status != null && !status!.isTerminal;

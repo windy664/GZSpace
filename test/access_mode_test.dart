@@ -1,10 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 import 'package:gzspace/core/app_controller.dart';
 import 'package:gzspace/core/chat.dart';
 import 'package:gzspace/core/transport.dart';
-import 'package:gzspace/ui/chat_view.dart';
 
 class _Noop implements Ru41Transport {
   @override
@@ -19,35 +17,6 @@ class _Noop implements Ru41Transport {
 }
 
 void main() {
-  testWidgets('权限模式可以切换', (tester) async {
-    tester.view.physicalSize = const Size(1400, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
-    final controller = AppController(_Noop());
-    addTearDown(controller.dispose);
-    controller.conversations.add(
-      Conversation(id: 'c1', updatedAt: 1, turns: []),
-    );
-    controller.selectConversation('c1');
-    expect(controller.accessMode, AccessMode.auto);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ChatView(controller: controller)),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 300));
-
-    await tester.tap(find.text('自主模式'));
-    await tester.pumpAndSettle();
-    expect(find.text('完全访问'), findsOneWidget);
-    await tester.tap(find.text('完全访问'));
-    await tester.pumpAndSettle();
-
-    expect(controller.accessMode, AccessMode.full);
-  });
-
   test('拖动排序会写入 order', () {
     final controller = AppController(_Noop());
     addTearDown(controller.dispose);

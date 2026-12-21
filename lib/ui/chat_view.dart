@@ -8,7 +8,6 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_controller.dart';
 import '../core/chat.dart';
 import '../core/models.dart';
-import 'app_menu.dart';
 
 /// 首页：对话。参照 Codex 桌面 App —— 纯白、无边框、双层输入卡、居中的空态。
 class ChatView extends StatefulWidget {
@@ -559,6 +558,8 @@ class _TurnViewState extends State<_TurnView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (turn.running) _Running(turn: turn),
+            if (turn.tools.isNotEmpty) _ToolChips(tools: turn.tools),
+            if (turn.thinking.isNotEmpty) _ThinkingBlock(text: turn.thinking),
             if (turn.text.isNotEmpty)
               GptMarkdown(
                 turn.text,
@@ -958,8 +959,6 @@ class _ComposerState extends State<_Composer> {
                             tooltip: '附件（待接入）',
                             onTap: () {},
                           ),
-                          const SizedBox(width: 4),
-                          _AccessModeButton(controller: widget.controller),
                           const SizedBox(width: 4),
 
                           const Spacer(),
@@ -1405,48 +1404,98 @@ class _BackendChip extends StatelessWidget {
   }
 }
 
-/// 权限/执行模式（Codex 的 approval mode）：计划 / 变更前确认 / 自主 / 完全访问。
-class _AccessModeButton extends StatelessWidget {
-  const _AccessModeButton({required this.controller});
+/// 工具调用：一行小胶囊，运行中转圈、完成后打勾。
+class _ToolChips extends StatelessWidget {
+  const _ToolChips({required this.tools});
 
-  final AppController controller;
-
-  static IconData iconOf(AccessMode mode) => switch (mode) {
-    AccessMode.plan => Icons.route_outlined,
-    AccessMode.confirm => Icons.verified_user_outlined,
-    AccessMode.auto => Icons.bolt_outlined,
-    AccessMode.full => Icons.lock_open_outlined,
-  };
+  final List<ToolCall> tools;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final active = controller.accessMode;
-
-    PopupMenuItem<AccessMode> item(AccessMode mode) {
-      final selected = mode == active;
-      return PopupMenuItem<AccessMode>(
-        value: mode,
-        height: 56,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(
-          children: [
-            Icon(
-              iconOf(mode),
-              size: 17,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final tool in tools)
+            Container(
+              padding: const EdgeInsets.fromLTRB(8, 4, 10, 4),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(mode.label, style: theme.textTheme.bodyMedium),
+                  if (tool.running)
+                    SizedBox.square(
+                      dimension: 11,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.4,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    )
+                  else
+                    Icon(
+                      Icons.check,
+                      size: 13,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  const SizedBox(width: 6),
                   Text(
-                    mode.hint,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    tool.name,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 思考过程：默认收起，点开看全文（正文区保持干净）。
+class _ThinkingBlock extends StatefulWidget {
+  const _ThinkingBlock({required this.text});
+
+  final String text;
+
+  @override
+  State<_ThinkingBlock> createState() => _ThinkingBlockState();
+}
+
+class _ThinkingBlockState extends State<_ThinkingBlock> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => setState(() => _open = !_open),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    _open ? Icons.expand_more : Icons.chevron_right,
+                    size: 15,
+                    color: theme.colorScheme.outline,
+                  ),
+                  const SizedBox(width: 2),
+                  Text(
+                    '思考过程 · ${widget.text.length} 字',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.outline,
                     ),
@@ -1454,53 +1503,19 @@ class _AccessModeButton extends StatelessWidget {
                 ],
               ),
             ),
-            if (selected)
-              Icon(Icons.check, size: 16, color: theme.colorScheme.primary),
-          ],
-        ),
-      );
-    }
-
-    return PopupMenuButton<AccessMode>(
-      tooltip: '权限模式',
-      position: PopupMenuPosition.over,
-      color: theme.colorScheme.surface,
-      elevation: 8,
-      shape: appMenuShape(context),
-      menuPadding: const EdgeInsets.symmetric(vertical: 6),
-      initialValue: active,
-      onSelected: controller.setAccessMode,
-      itemBuilder: (context) => [
-        for (final mode in AccessMode.values) item(mode),
-      ],
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(8, 5, 6, 5),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              iconOf(active),
-              size: 14,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              active.label,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+          ),
+          if (_open)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 6, 0, 2),
+              child: Text(
+                widget.text,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  height: 1.6,
+                ),
               ),
             ),
-            Icon(
-              Icons.keyboard_arrow_down,
-              size: 15,
-              color: theme.colorScheme.outline,
-            ),
-          ],
-        ),
+        ],
       ),
     );
   }

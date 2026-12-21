@@ -635,8 +635,6 @@ class AppController extends ChangeNotifier {
         'key': key,
         'prompt': prompt,
         'backend': backend ?? selectedBackend,
-        // 后端暂未识别 access_mode，先随请求带上，界面已按它展示。
-        'access_mode': accessMode.name,
       });
       final task = result is Map<String, dynamic>
           ? TaskItem.fromJson(result)
@@ -901,6 +899,11 @@ class AppController extends ChangeNotifier {
               if (stale) return;
             }
 
+            if (kind.contains('run.') || kind.contains('agent.')) {
+              applyRunEvent(event);
+              return;
+            }
+
             // FFI 事件是「某类数据变了」的提示；SSE 是具体业务事件。
             // 两者都只触发重拉，且合并到同一个节流窗口里。
             if (kind.contains('interaction')) {
@@ -941,6 +944,60 @@ class AppController extends ChangeNotifier {
   bool _needTasks = false;
   bool _needInteractions = false;
   bool _needTodos = false;
+
+  /// 流式事件：正文片段 / 思考片段 / 工具调用。
+  ///
+  /// 后端目前**没有**这类事件（DomainEvent 只带状态与引用），这里先按
+  /// 约定实现，等后端加了 payload 就能直接亮。
+  /// 约定：
+  /// - `run.delta`    payload { task_id, text }      → 追加正文
+  /// - `run.thinking` payload { task_id, text }      → 追加思考
+  /// - `run.tool`     payload { task_id, tool, phase: start|end, detail? }
+  @visibleForTesting
+  void applyRunEvent(TransportEvent event) {
+    final data = event.data;
+    if (data == null) return;
+    final taskId = (data['task_id'] as num?)?.toInt();
+    if (taskId == null) return;
+    for (final conversation in conversations) {
+      for (final turn in conversation.turns) {
+        if (turn.taskId != taskId || turn.role != ChatRole.assistant) continue;
+        switch (event.type) {
+          case 'run.delta':
+          case 'agent.delta':
+            final text = data['text'] as String? ?? '';
+            if (text.isEmpty) return;
+            turn.text += text;
+          case 'run.thinking':
+          case 'agent.thinking':
+            final text = data['text'] as String? ?? '';
+            if (text.isEmpty) return;
+            turn.thinking += text;
+          case 'run.tool':
+          case 'agent.tool':
+            final name = data['tool'] as String? ?? '';
+            if (name.isEmpty) return;
+            final phase = data['phase'] as String? ?? 'end';
+            final existing = turn.tools.where((item) => item.name == name);
+            if (phase == 'start' || existing.isEmpty) {
+              turn.tools.add(
+                ToolCall(
+                  name: name,
+                  status: phase == 'start' ? 'running' : 'done',
+                  detail: data['detail'] as String?,
+                ),
+              );
+            } else {
+              existing.first
+                ..status = 'done'
+                ..detail = data['detail'] as String? ?? existing.first.detail;
+            }
+        }
+        notifyListeners();
+        return;
+      }
+    }
+  }
 
   /// 把短时间内的多条事件合并成一次刷新。
   void _scheduleRefresh({
