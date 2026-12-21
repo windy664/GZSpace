@@ -402,20 +402,26 @@ class _Turns extends StatelessWidget {
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 672),
-              child: _FadeSlideIn(
-                key: ValueKey('${turn.at}-$index'),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _TurnView(
-                      turn: turn,
-                      onRetry: turn.taskId != null && turn.failed
-                          ? () => onRetry(turn.taskId!)
-                          : null,
-                      onEdit: () => onEdit(turn.text),
-                    ),
-                    ?cards,
-                  ],
+              // 撑满内容列：否则用户气泡所在 Column 会缩到内容宽度，
+              // 再被外层 Center 居中（看起来就像居中而不是靠右）。
+              child: SizedBox(
+                width: double.infinity,
+                child: _FadeSlideIn(
+                  key: ValueKey('${turn.at}-$index'),
+                  child: Column(
+                    // 撑满内容列，用户气泡才能靠右。
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _TurnView(
+                        turn: turn,
+                        onRetry: turn.taskId != null && turn.failed
+                            ? () => onRetry(turn.taskId!)
+                            : null,
+                        onEdit: () => onEdit(turn.text),
+                      ),
+                      ?cards,
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -853,7 +859,6 @@ class _ComposerState extends State<_Composer> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final modelLabel = widget.controller.activeModelLabel;
-    final transportLabel = widget.controller.isFfi ? '本机核心' : '服务端';
     final running = widget.controller.chat.any((turn) => turn.running);
 
     return Padding(
@@ -872,20 +877,31 @@ class _ComposerState extends State<_Composer> {
               children: [
                 // 上下文条：浅灰内层面，上圆角、下小圆角（.composerContext）
                 Container(
-                  margin: const EdgeInsets.all(6),
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  margin: const EdgeInsets.fromLTRB(6, 4, 6, 0),
+                  padding: const EdgeInsets.fromLTRB(12, 7, 12, 7),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.surfaceContainerLow,
                     borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(18),
-                      topRight: Radius.circular(18),
-                      bottomLeft: Radius.circular(8),
-                      bottomRight: Radius.circular(8),
+                      topLeft: Radius.circular(16),
+                      topRight: Radius.circular(16),
+                      bottomLeft: Radius.circular(6),
+                      bottomRight: Radius.circular(6),
                     ),
                   ),
                   child: Row(
                     children: [
-                      _Chip(icon: Icons.dns_outlined, label: transportLabel),
+                      Icon(
+                        Icons.folder_outlined,
+                        size: 13,
+                        color: theme.colorScheme.outline,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        widget.controller.activeWorkspaceName,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                       const Spacer(),
                     ],
                   ),

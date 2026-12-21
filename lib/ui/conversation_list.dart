@@ -154,7 +154,7 @@ class _ConversationListState extends State<ConversationList> {
             ),
           ),
           _WorkspaceRow(
-            label: '全部',
+            label: '全部工作区',
             selected: controller.workspaceId.isEmpty,
             onTap: () => controller.selectWorkspace(''),
           ),

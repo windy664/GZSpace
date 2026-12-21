@@ -118,6 +118,16 @@ class AppController extends ChangeNotifier {
   List<Workspace> workspaces = [];
   String workspaceId = '';
 
+  /// 当前对话所属的工作区名（没有对话时回落到当前筛选）。
+  String get activeWorkspaceName {
+    final id = activeConversation?.workspaceId ?? '';
+    if (id.isEmpty || id == 'default') return '默认';
+    for (final item in workspaces) {
+      if (item.id == id) return item.name;
+    }
+    return workspace?.name ?? '默认';
+  }
+
   Workspace? get workspace {
     for (final item in workspaces) {
       if (item.id == workspaceId) return item;
@@ -125,13 +135,18 @@ class AppController extends ChangeNotifier {
     return null;
   }
 
-  /// 当前工作区下的会话（空工作区 = 全部）；置顶在前，其余按更新时间倒序。
+  /// 当前工作区下的会话（空工作区 = 全部，含默认工作区）；
+  /// 置顶在前，其余按手动顺序/更新时间。
   List<Conversation> get visibleConversations {
     final items = workspaceId.isEmpty
         ? [...conversations]
-        : conversations
-              .where((item) => item.workspaceId == workspaceId)
-              .toList();
+        : conversations.where((item) {
+            if (workspaceId == 'default') {
+              // 空串是历史数据，同样归属「默认」。
+              return item.workspaceId.isEmpty || item.workspaceId == 'default';
+            }
+            return item.workspaceId == workspaceId;
+          }).toList();
     items.sort((a, b) {
       if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
       if (a.order != b.order) return a.order.compareTo(b.order);
@@ -366,7 +381,7 @@ class AppController extends ChangeNotifier {
       id: _newId(),
       turns: [],
       updatedAt: DateTime.now().millisecondsSinceEpoch,
-      workspaceId: workspaceId,
+      workspaceId: workspaceId.isEmpty ? 'default' : workspaceId,
     );
     conversations.insert(0, conversation);
     _activeId = conversation.id;
@@ -422,7 +437,7 @@ class AppController extends ChangeNotifier {
     if (id == 'default') return;
     workspaces = workspaces.where((item) => item.id != id).toList();
     for (final item in conversations) {
-      if (item.workspaceId == id) item.workspaceId = '';
+      if (item.workspaceId == id) item.workspaceId = 'default';
     }
     if (workspaceId == id) workspaceId = '';
     _store.saveConversations(conversations);
@@ -891,6 +906,9 @@ class AppController extends ChangeNotifier {
     }
     if (error.code == 'unauthorized') {
       return '401 未认证（检查 RU41_TOKEN）';
+    }
+    if (error.code == 'network') {
+      return '网络超时或连接中断，请重试';
     }
     if (error.code == 'busy' && error.retryable) {
       return '后端忙，请稍后重试';

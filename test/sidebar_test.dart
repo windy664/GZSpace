@@ -69,6 +69,25 @@ void main() {
 
   _pinGroup();
 
+  test('全部工作区包含默认工作区的会话', () {
+    final controller = AppController(_Noop());
+    addTearDown(controller.dispose);
+    controller.conversations.addAll([
+      Conversation(id: 'unassigned', updatedAt: 2, turns: []),
+      Conversation(
+        id: 'default',
+        updatedAt: 1,
+        turns: [],
+        workspaceId: 'default',
+      ),
+    ]);
+    // 不筛选 = 全部工作区
+    expect(controller.visibleConversations, hasLength(2));
+    // 只选默认工作区：空串的历史数据也要算进去
+    controller.selectWorkspace('default');
+    expect(controller.visibleConversations, hasLength(2));
+  });
+
   test('删除工作区把会话退回未归类', () async {
     final controller = AppController(_Noop());
     addTearDown(controller.dispose);
@@ -78,7 +97,7 @@ void main() {
       Conversation(id: 'c', updatedAt: 1, turns: [], workspaceId: workspaceId),
     );
     controller.deleteWorkspace(workspaceId);
-    expect(controller.conversations.single.workspaceId, '');
+    expect(controller.conversations.single.workspaceId, 'default');
     expect(
       controller.workspaces.any((item) => item.id == workspaceId),
       isFalse,
