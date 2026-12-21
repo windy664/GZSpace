@@ -42,6 +42,20 @@ class HttpTransport implements Ru41Transport {
   Uri _uri(String path, [Map<String, String>? query]) =>
       Uri.parse('$baseUrl$path').replace(queryParameters: query);
 
+  /// 服务状态：worker 是否在线、事件游标。
+  Future<dynamic> _status() async {
+    final body = await _send('GET', _uri('/api/v1/status'));
+    if (body is! Map) return null;
+    return {
+      'abi_version': 0,
+      'db_path': '',
+      'default_backend': '',
+      'todo_offset_minutes': 480,
+      'worker_active': body['worker_active'] ?? false,
+      'event_cursor': body['event_cursor'] ?? 0,
+    };
+  }
+
   Future<dynamic> _send(
     String method,
     Uri uri, {
@@ -80,7 +94,14 @@ class HttpTransport implements Ru41Transport {
     final p = params ?? const <String, dynamic>{};
     // ignore: avoid_dynamic_calls
     return switch (method) {
-      'meta.status' => Future.value(null),
+      'meta.status' => _status(),
+      'timetable.week' => _send(
+        'GET',
+        _uri('/api/v1/timetable', {
+          'days': '${p['days'] ?? 7}',
+          if (p['date'] != null) 'date': '${p['date']}',
+        }),
+      ),
       'backends.list' => _send('GET', _uri('/api/v1/backends')),
       'todos.list' => _send(
         'GET',
@@ -169,15 +190,16 @@ class HttpTransport implements Ru41Transport {
   }
 
   @override
-  Stream<TransportEvent> events() {
-    _ensureSse();
+  Stream<TransportEvent> events({int? after}) {
+    _ensureSse(after: after);
     return _events.stream;
   }
 
-  void _ensureSse() {
+  void _ensureSse({int? after}) {
     if (_sse != null || _disposed) return;
     final stream = EventStream(
       () => ApiClient(baseUrl: baseUrl, token: token, client: http.Client()),
+      startAfter: after ?? 0,
     );
     _stream = stream;
     _sse = stream.start().listen(

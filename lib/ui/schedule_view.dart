@@ -52,6 +52,7 @@ class _ScheduleViewState extends State<ScheduleView> {
   final List<_CourseMeeting> _meetings = [];
   String? _notice;
   bool _loading = false;
+  int? _week;
 
   static const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
@@ -72,17 +73,36 @@ class _ScheduleViewState extends State<ScheduleView> {
       _notice = null;
     });
     try {
-      final result = await transport.call('timetable.week');
-      final list = (result as List?)
-          ?.whereType<Map<String, dynamic>>()
-          .map(_CourseMeeting.fromJson)
-          .where((item) => item.weekday >= 1 && item.weekday <= 7)
-          .toList();
+      final result = await transport.call('timetable.week', {'days': 7});
+      final list = <_CourseMeeting>[];
+      int? week;
+      if (result is Map<String, dynamic>) {
+        // /api/v1/timetable：{ week, semester_start, days: [{ meetings: [...] }] }
+        week = (result['week'] as num?)?.toInt();
+        final days = result['days'];
+        if (days is List) {
+          for (final day in days.whereType<Map<String, dynamic>>()) {
+            final meetings = day['meetings'];
+            if (meetings is! List) continue;
+            for (final item in meetings.whereType<Map<String, dynamic>>()) {
+              list.add(_CourseMeeting.fromJson(item));
+            }
+          }
+        }
+      } else if (result is List) {
+        // 兼容早期的平面列表形态。
+        for (final item in result.whereType<Map<String, dynamic>>()) {
+          list.add(_CourseMeeting.fromJson(item));
+        }
+      }
       if (!mounted) return;
       setState(() {
+        _week = week;
         _meetings
           ..clear()
-          ..addAll(list ?? const []);
+          ..addAll(
+            list.where((item) => item.weekday >= 1 && item.weekday <= 7),
+          );
       });
     } on TransportException catch (error) {
       if (!mounted) return;
@@ -131,11 +151,24 @@ class _ScheduleViewState extends State<ScheduleView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '课程表',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    children: [
+                      Text(
+                        '课程表',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (_week != null) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          '第 $_week 周',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 12),
                   _Timetable(meetings: _meetings, weekdays: _weekdays),

@@ -51,7 +51,8 @@ abstract class Ru41Transport {
   Future<dynamic> call(String method, [Map<String, dynamic>? params]);
 
   /// 变更事件流。HTTP 是 SSE（带断线续传），FFI 只有同 handle 的写操作。
-  Stream<TransportEvent> events();
+  /// [after] 是事件游标起点（SSE 用，避免重放历史）；FFI 忽略。
+  Stream<TransportEvent> events({int? after});
 
   Future<void> dispose();
 }

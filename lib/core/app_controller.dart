@@ -201,10 +201,11 @@ class AppController extends ChangeNotifier {
       notifyListeners();
     }
     if (_transport == null) return;
+    // 先拿状态（含事件游标），再订阅 SSE，避免从头重放历史事件。
+    await Future.wait([refreshAll(), loadBackends()]);
     _listenEvents();
     eventsOnline = isFfi;
     notifyListeners();
-    await Future.wait([refreshAll(), loadBackends()]);
   }
 
   /// 读本地存档：会话与身份。失败不影响连接。
@@ -878,52 +879,54 @@ class AppController extends ChangeNotifier {
     if (transport == null) return;
     _eventSub?.cancel();
     final startedAt = DateTime.now();
-    _eventSub = transport.events().listen(
-      (event) {
-        eventsOnline = true;
-        final kind = event.type;
+    _eventSub = transport
+        .events(after: meta?.eventCursor)
+        .listen(
+          (event) {
+            eventsOnline = true;
+            final kind = event.type;
 
-        // SSE 首次连接会从游标 0 重放全部历史事件；历史事件不该触发刷新，
-        // 否则一次重放就是成百上千个并发请求。
-        final at = event.at;
-        if (at != null) {
-          final occurred = DateTime.fromMillisecondsSinceEpoch(at * 1000);
-          final stale = occurred.isBefore(
-            startedAt.subtract(const Duration(seconds: 5)),
-          );
-          if (stale) return;
-        }
+            // SSE 首次连接会从游标 0 重放全部历史事件；历史事件不该触发刷新，
+            // 否则一次重放就是成百上千个并发请求。
+            final at = event.at;
+            if (at != null) {
+              final occurred = DateTime.fromMillisecondsSinceEpoch(at * 1000);
+              final stale = occurred.isBefore(
+                startedAt.subtract(const Duration(seconds: 5)),
+              );
+              if (stale) return;
+            }
 
-        // FFI 事件是「某类数据变了」的提示；SSE 是具体业务事件。
-        // 两者都只触发重拉，且合并到同一个节流窗口里。
-        if (kind.contains('interaction')) {
-          _scheduleRefresh(interactions: true);
-        } else if (kind.contains('todo')) {
-          _scheduleRefresh(todos: true);
-        } else if (kind.contains('task') || event.data != null) {
-          _scheduleRefresh(tasks: true);
-          if (event.data != null) {
-            events = [
-              DomainEvent.fromJson(event.data!),
-              ...events,
-            ].take(200).toList();
-          }
-        }
-        notifyListeners();
-      },
-      onError: (Object error) {
-        final wasOnline = eventsOnline;
-        eventsOnline = false;
-        // 断线重连期间不要每次重试都重建整棵树。
-        if (wasOnline) notifyListeners();
-      },
-      onDone: () {
-        if (eventsOnline) {
-          eventsOnline = false;
-          notifyListeners();
-        }
-      },
-    );
+            // FFI 事件是「某类数据变了」的提示；SSE 是具体业务事件。
+            // 两者都只触发重拉，且合并到同一个节流窗口里。
+            if (kind.contains('interaction')) {
+              _scheduleRefresh(interactions: true);
+            } else if (kind.contains('todo')) {
+              _scheduleRefresh(todos: true);
+            } else if (kind.contains('task') || event.data != null) {
+              _scheduleRefresh(tasks: true);
+              if (event.data != null) {
+                events = [
+                  DomainEvent.fromJson(event.data!),
+                  ...events,
+                ].take(200).toList();
+              }
+            }
+            notifyListeners();
+          },
+          onError: (Object error) {
+            final wasOnline = eventsOnline;
+            eventsOnline = false;
+            // 断线重连期间不要每次重试都重建整棵树。
+            if (wasOnline) notifyListeners();
+          },
+          onDone: () {
+            if (eventsOnline) {
+              eventsOnline = false;
+              notifyListeners();
+            }
+          },
+        );
   }
 
   List<T> _decodeList<T>(dynamic raw, T Function(Map<String, dynamic>) parse) =>

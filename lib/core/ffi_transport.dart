@@ -223,7 +223,7 @@ class FfiTransport implements Ru41Transport {
       _request('call', params: {'method': method, 'params': params ?? {}});
 
   @override
-  Stream<TransportEvent> events() => _events.stream;
+  Stream<TransportEvent> events({int? after}) => _events.stream;
 
   /// 读取 `meta.status` 并记录 db 路径，供 [label] 展示。
   Future<void> primeStatus() async {

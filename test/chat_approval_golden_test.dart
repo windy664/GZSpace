@@ -18,7 +18,7 @@ class _Noop implements Ru41Transport {
   Future<dynamic> call(String method, [Map<String, dynamic>? params]) async =>
       null;
   @override
-  Stream<TransportEvent> events() => const Stream.empty();
+  Stream<TransportEvent> events({int? after}) => const Stream.empty();
   @override
   Future<void> dispose() async {}
 }

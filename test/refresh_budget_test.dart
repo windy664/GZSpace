@@ -19,7 +19,7 @@ class _StableTasks implements Ru41Transport {
   }
 
   @override
-  Stream<TransportEvent> events() => const Stream.empty();
+  Stream<TransportEvent> events({int? after}) => const Stream.empty();
 
   @override
   Future<void> dispose() async {}

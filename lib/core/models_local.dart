@@ -150,6 +150,7 @@ class MetaStatus {
     required this.defaultBackend,
     required this.todoOffsetMinutes,
     required this.workerActive,
+    this.eventCursor = 0,
   });
 
   final int abiVersion;
@@ -161,11 +162,15 @@ class MetaStatus {
   /// false 时创建的任务会停在 queued —— 界面要显式说明，而不是让用户干等。
   final bool workerActive;
 
+  /// 当前事件游标：SSE 从这里开始订阅，避免重放历史。
+  final int eventCursor;
+
   factory MetaStatus.fromJson(Map<String, dynamic> json) => MetaStatus(
     abiVersion: (json['abi_version'] as num?)?.toInt() ?? 0,
     dbPath: json['db_path'] as String? ?? '',
     defaultBackend: json['default_backend'] as String? ?? '',
     todoOffsetMinutes: (json['todo_offset_minutes'] as num?)?.toInt() ?? 480,
     workerActive: json['worker_active'] as bool? ?? false,
+    eventCursor: (json['event_cursor'] as num?)?.toInt() ?? 0,
   );
 }

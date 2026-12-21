@@ -17,7 +17,7 @@ class _NoopTransport implements Ru41Transport {
       null;
 
   @override
-  Stream<TransportEvent> events() => const Stream.empty();
+  Stream<TransportEvent> events({int? after}) => const Stream.empty();
 
   @override
   Future<void> dispose() async {}
