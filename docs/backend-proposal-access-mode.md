@@ -34,6 +34,8 @@ Ru41 目前只有**动作级审批**（每个风险操作产生一条 `Interacti
 | `AgentRequest`（`src/ports/agent.rs`） | `context / prompt / run_dir / contract / cancel`，无权限字段 |
 | `RunContract` | 只有 `analysis_v1`，与权限无关 |
 | Codex 适配器 `SandboxMode` | 只有 `Bypass` / `WorkspaceWrite`，且是**后端配置项**（`agents.codex.sandbox`），不是任务级 |
+| pi `--tools` 白名单 | 是**后端配置项**（`[agent.pi].tools`），每次进程启动时传入；可改为任务级 |
+| pi 沙箱 | 没有。文档写明「关闭工具属于启动配置，不是独立的操作系统沙箱」 |
 | Codex 会话 | `approvalPolicy: never`，审批全部转发成 Interaction |
 | Interaction | 已有 `task_id`（从 run 记录补齐），前端可精确归属卡片 |
 
@@ -99,10 +101,38 @@ pub struct AgentRequest {
 
 `session.rs` 的 `thread/start` 参数同理：`sandbox` 取 `read-only` / `workspace-write` / `danger-full-access`。
 
-### 6.2 pi
+### 6.2 pi（`src/adapters/agent/pi/`）
 
-- `tools` 列表按模式裁剪：`plan` 只留只读工具（read/grep/web_search），去掉 write/edit/bash；
-- `confirm` / `auto` / `full` 的差别交给策略层，不改 pi 协议。
+pi 与 Codex 的能力不同，先说清楚：
+
+| 能力 | Codex | pi |
+|---|---|---|
+| OS 沙箱 | ✅ `read-only` / `workspace-write` / `danger-full-access` | ❌ 没有（文档原话：关闭工具不是沙箱） |
+| 工具白名单 | 由沙箱决定 | ✅ `--tools`（**每次进程启动**传，天然可做成任务级） |
+| 原生审批 | approvalPolicy + 宿主通道 | ✅ `extension_ui_request`（select/confirm/input/editor） |
+| 扩展 | 无 | ✅ `--extension` 显式加载 |
+
+映射：
+
+| access_mode | pi 做法 | 效果与限制 |
+|---|---|---|
+| `plan` | `--tools` 取 `config.tools` 与只读集合的交集（`read,grep,glob,…`），**不加载扩展** | 只能挡住「工具级」写操作；**不是 OS 沙箱**，agent 仍可读宿主可读文件。要真正隔离需容器只读挂载 |
+| `confirm` | 工具集不变，`extension_ui_request` 全部转 Interaction（现状） | 与现在完全一致 |
+| `auto` | 工具集不变；`confirm` 类型请求中低风险直接 accept，高风险仍转 Interaction | 策略在 `ui.rs` 里判断 |
+| `full` | 工具集不变；所有 `confirm` 自动 accept，不转 Interaction | 注意：pi 没有 `danger-full-access`，`full` 只是「不再问」，不是「解除限制」 |
+
+适配器需要改的点：
+
+1. `PiConfig.tools` 从「后端配置」变成「后端默认 + 任务覆盖」——
+   `AgentRequest.access_mode` 决定实际传给 `--tools` 的集合；
+2. `plan` 时跳过 `--extension`（扩展可能自带副作用，白名单管不到）；
+3. `ui.rs` 的请求转发前插入策略判断（同 Codex 的策略层，见第 7 节）；
+4. `BackendDescriptor.access_modes` 对 pi 返回全部四种，但文档要写明 `plan`
+   只是工具白名单、不是沙箱。
+
+> 结论：**两个底座都能支持四种模式**，但 `plan` 的强度不同 ——
+> Codex 是沙箱级只读，pi 是工具级只读。前端不必区分，后端在
+> `BackendDescriptor` 里可以带一个 `plan_is_sandboxed: bool` 供界面提示。
 
 ## 7. 审批策略层（关键）
 
