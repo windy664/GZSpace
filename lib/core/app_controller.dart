@@ -68,10 +68,14 @@ class AppController extends ChangeNotifier {
   /// 用户选定的底座；空表示用后端默认。
   String? selectedBackend;
 
-  String? get activeBackend =>
-      selectedBackend ??
-      meta?.defaultBackend ??
-      (backends.isEmpty ? null : backends.first.id);
+  String? get activeBackend {
+    if (selectedBackend != null && selectedBackend!.isNotEmpty) {
+      return selectedBackend;
+    }
+    final fromMeta = meta?.defaultBackend;
+    if (fromMeta != null && fromMeta.isNotEmpty) return fromMeta;
+    return backends.isEmpty ? null : backends.first.id;
+  }
 
   /// 界面上展示的模型名：优先底座上报的 model，其次 id。
   String? get activeModelLabel {
