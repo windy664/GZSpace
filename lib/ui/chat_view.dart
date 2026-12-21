@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_controller.dart';
 import '../core/chat.dart';
 import '../core/models.dart';
+import 'app_menu.dart';
 
 /// 首页：对话。参照 Codex 桌面 App —— 纯白、无边框、双层输入卡、居中的空态。
 class ChatView extends StatefulWidget {
@@ -942,6 +943,8 @@ class _ComposerState extends State<_Composer> {
                             onTap: () {},
                           ),
                           const SizedBox(width: 4),
+                          _AccessModeButton(controller: widget.controller),
+                          const SizedBox(width: 4),
                           if (widget.controller.engineActive == false)
                             Flexible(
                               child: Text(
@@ -1390,6 +1393,107 @@ class _BackendChip extends StatelessWidget {
       child: _Chip(
         icon: Icons.auto_awesome_outlined,
         label: active == null || active.isEmpty ? '默认模型' : active,
+      ),
+    );
+  }
+}
+
+/// 权限/执行模式（Codex 的 approval mode）：计划 / 变更前确认 / 自主 / 完全访问。
+class _AccessModeButton extends StatelessWidget {
+  const _AccessModeButton({required this.controller});
+
+  final AppController controller;
+
+  static IconData iconOf(AccessMode mode) => switch (mode) {
+    AccessMode.plan => Icons.route_outlined,
+    AccessMode.confirm => Icons.verified_user_outlined,
+    AccessMode.auto => Icons.bolt_outlined,
+    AccessMode.full => Icons.lock_open_outlined,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final active = controller.accessMode;
+
+    PopupMenuItem<AccessMode> item(AccessMode mode) {
+      final selected = mode == active;
+      return PopupMenuItem<AccessMode>(
+        value: mode,
+        height: 56,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: [
+            Icon(
+              iconOf(mode),
+              size: 17,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(mode.label, style: theme.textTheme.bodyMedium),
+                  Text(
+                    mode.hint,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (selected)
+              Icon(Icons.check, size: 16, color: theme.colorScheme.primary),
+          ],
+        ),
+      );
+    }
+
+    return PopupMenuButton<AccessMode>(
+      tooltip: '权限模式',
+      position: PopupMenuPosition.over,
+      color: theme.colorScheme.surface,
+      elevation: 8,
+      shape: appMenuShape(context),
+      menuPadding: const EdgeInsets.symmetric(vertical: 6),
+      initialValue: active,
+      onSelected: controller.setAccessMode,
+      itemBuilder: (context) => [
+        for (final mode in AccessMode.values) item(mode),
+      ],
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(8, 5, 6, 5),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              iconOf(active),
+              size: 14,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              active.label,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            Icon(
+              Icons.keyboard_arrow_down,
+              size: 15,
+              color: theme.colorScheme.outline,
+            ),
+          ],
+        ),
       ),
     );
   }

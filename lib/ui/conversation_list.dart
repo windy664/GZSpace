@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_controller.dart';
 import '../core/chat.dart';
+import 'app_menu.dart';
 
 /// 会话历史栏，对齐 Codex：标题行 + 搜索、New chat、工作区、最近。
 class ConversationList extends StatefulWidget {
@@ -188,51 +190,75 @@ class _ConversationListState extends State<ConversationList> {
                       ),
                     ),
                   )
-                : ListView.builder(
+                : ReorderableListView.builder(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
-                    itemCount: items.length + (hidden > 0 ? 1 : 0),
-                    itemBuilder: (context, index) {
-                      if (index == items.length) {
-                        return Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () => setState(() => _showAll = !_showAll),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 7,
-                              ),
-                              child: Text(
-                                _showAll ? '收起' : '显示更多（还有 $hidden 条）',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }
-                      final conversation = items[index];
-                      return _Row(
-                        conversation: conversation,
-                        workspaceName: _workspaceName(controller, conversation),
-                        selected: conversation.id == active?.id,
-                        onTap: () =>
-                            controller.selectConversation(conversation.id),
-                        onRename: () => _renameConversation(
-                          context,
-                          controller,
-                          conversation,
+                    buildDefaultDragHandles: false,
+                    itemCount: items.length,
+                    onReorderItem: (oldIndex, newIndex) =>
+                        controller.reorderConversations(
+                          items.map((item) => item.id).toList(),
+                          oldIndex,
+                          newIndex,
+                          adjusted: true,
                         ),
-                        onTogglePin: () =>
-                            controller.togglePin(conversation.id),
-                        onDelete: () =>
-                            controller.deleteConversation(conversation.id),
+                    proxyDecorator: (child, index, animation) => Material(
+                      color: Colors.transparent,
+                      elevation: 6,
+                      borderRadius: BorderRadius.circular(10),
+                      child: child,
+                    ),
+                    itemBuilder: (context, index) {
+                      final conversation = items[index];
+                      return ReorderableDelayedDragStartListener(
+                        key: ValueKey(conversation.id),
+                        index: index,
+                        child: _Row(
+                          conversation: conversation,
+                          workspaceName: _workspaceName(
+                            controller,
+                            conversation,
+                          ),
+                          selected: conversation.id == active?.id,
+                          onTap: () =>
+                              controller.selectConversation(conversation.id),
+                          onRename: () => _renameConversation(
+                            context,
+                            controller,
+                            conversation,
+                          ),
+                          onTogglePin: () =>
+                              controller.togglePin(conversation.id),
+                          onMoveUp: () =>
+                              controller.moveConversation(conversation.id, -1),
+                          onMoveDown: () =>
+                              controller.moveConversation(conversation.id, 1),
+                          onDelete: () =>
+                              controller.deleteConversation(conversation.id),
+                        ),
                       );
                     },
                   ),
           ),
+          if (hidden > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => setState(() => _showAll = !_showAll),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 7,
+                  ),
+                  child: Text(
+                    _showAll ? '收起' : '显示更多（还有 $hidden 条）',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -439,6 +465,8 @@ class _Row extends StatefulWidget {
     required this.onTap,
     required this.onRename,
     required this.onTogglePin,
+    required this.onMoveUp,
+    required this.onMoveDown,
     required this.onDelete,
   });
 
@@ -448,6 +476,8 @@ class _Row extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback onRename;
   final VoidCallback onTogglePin;
+  final VoidCallback onMoveUp;
+  final VoidCallback onMoveDown;
   final VoidCallback onDelete;
 
   @override
@@ -555,33 +585,52 @@ class _RowState extends State<_Row> {
   }
 
   Future<void> _showContextMenu(BuildContext context, Offset position) async {
-    final selected = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromLTRB(
-        position.dx,
-        position.dy,
-        position.dx,
-        position.dy,
+    final title = widget.conversation.displayTitle;
+    await showAppMenu(context, position, [
+      AppMenuEntry(
+        label: '重命名',
+        icon: Icons.edit_outlined,
+        onSelected: widget.onRename,
       ),
-      items: [
-        const PopupMenuItem(value: 'rename', child: Text('重命名')),
-        PopupMenuItem(
-          value: 'pin',
-          child: Text(widget.conversation.pinned ? '取消置顶' : '置顶'),
-        ),
-        const PopupMenuDivider(),
-        const PopupMenuItem(value: 'delete', child: Text('删除')),
-      ],
-    );
-    if (!mounted || selected == null) return;
-    switch (selected) {
-      case 'rename':
-        widget.onRename();
-      case 'pin':
-        widget.onTogglePin();
-      case 'delete':
-        await _confirmDelete(this.context);
-    }
+      AppMenuEntry(
+        label: widget.conversation.pinned ? '取消置顶' : '置顶',
+        icon: widget.conversation.pinned
+            ? Icons.push_pin_outlined
+            : Icons.push_pin,
+        onSelected: widget.onTogglePin,
+      ),
+      AppMenuEntry(
+        label: '复制标题',
+        icon: Icons.copy_outlined,
+        onSelected: () {
+          Clipboard.setData(ClipboardData(text: title));
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(const SnackBar(content: Text('已复制标题')));
+        },
+      ),
+      AppMenuEntry(
+        label: '上移',
+        icon: Icons.arrow_upward,
+        shortcut: '⌘↑',
+        onSelected: widget.onMoveUp,
+      ),
+      AppMenuEntry(
+        label: '下移',
+        icon: Icons.arrow_downward,
+        shortcut: '⌘↓',
+        onSelected: widget.onMoveDown,
+      ),
+      AppMenuEntry(
+        label: '删除',
+        icon: Icons.delete_outline,
+        danger: true,
+        onSelected: () async {
+          if (!mounted) return;
+          await _confirmDelete(this.context);
+        },
+      ),
+    ]);
   }
 
   Future<void> _confirmDelete(BuildContext context) async {

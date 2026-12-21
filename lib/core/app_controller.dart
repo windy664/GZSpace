@@ -19,6 +19,28 @@ import 'transport.dart';
 
 enum AppThemeMode { system, light, dark }
 
+/// 权限/执行模式（Codex 的 approval mode）。
+enum AccessMode {
+  plan,
+  confirm,
+  auto,
+  full;
+
+  String get label => switch (this) {
+    AccessMode.plan => '计划模式',
+    AccessMode.confirm => '变更前确认',
+    AccessMode.auto => '自主模式',
+    AccessMode.full => '完全访问',
+  };
+
+  String get hint => switch (this) {
+    AccessMode.plan => '只读调研，先给出计划，不改任何东西',
+    AccessMode.confirm => '每一步改动前都询问你',
+    AccessMode.auto => '小改动自动执行，风险操作前询问',
+    AccessMode.full => '不做任何确认，直接执行',
+  };
+}
+
 class AppController extends ChangeNotifier {
   AppController([this._transport, LocalStore? store])
     : _store = store ?? LocalStore();
@@ -86,6 +108,9 @@ class AppController extends ChangeNotifier {
   /// 主题：跟随系统 / 浅色 / 深色。
   AppThemeMode themeMode = AppThemeMode.system;
 
+  /// 执行模式（计划 / 变更前确认 / 自主 / 完全访问）。
+  AccessMode accessMode = AccessMode.auto;
+
   /// 只在主题变化时通知，避免整棵 MaterialApp 跟着数据刷新重建。
   final themeModeNotifier = ValueNotifier<AppThemeMode>(AppThemeMode.system);
 
@@ -109,6 +134,7 @@ class AppController extends ChangeNotifier {
               .toList();
     items.sort((a, b) {
       if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      if (a.order != b.order) return a.order.compareTo(b.order);
       return b.updatedAt.compareTo(a.updatedAt);
     });
     return items;
@@ -208,6 +234,12 @@ class AppController extends ChangeNotifier {
         _ => AppThemeMode.system,
       };
       themeModeNotifier.value = themeMode;
+      accessMode = switch (ui.accessMode) {
+        'plan' => AccessMode.plan,
+        'confirm' => AccessMode.confirm,
+        'full' => AccessMode.full,
+        _ => AccessMode.auto,
+      };
       workspaceId = ui.workspaceId;
       workspaces = [...ui.workspaces];
     }
@@ -227,6 +259,12 @@ class AppController extends ChangeNotifier {
         sidebarCollapsed: sidebarCollapsed,
         workspaceId: workspaceId,
         workspaces: workspaces,
+        accessMode: switch (accessMode) {
+          AccessMode.plan => 'plan',
+          AccessMode.confirm => 'confirm',
+          AccessMode.auto => 'auto',
+          AccessMode.full => 'full',
+        },
         themeMode: switch (themeMode) {
           AppThemeMode.light => 'light',
           AppThemeMode.dark => 'dark',
@@ -251,6 +289,51 @@ class AppController extends ChangeNotifier {
     };
     themeModeNotifier.value = themeMode;
     _persistUi();
+    notifyListeners();
+  }
+
+  void setAccessMode(AccessMode mode) {
+    accessMode = mode;
+    _persistUi();
+    notifyListeners();
+  }
+
+  /// 拖动排序：把 [oldIndex] 的会话移动到 [newIndex]（列表为当前可见列表）。
+  void reorderConversations(
+    List<String> visibleIds,
+    int oldIndex,
+    int newIndex, {
+    bool adjusted = false,
+  }) {
+    if (!adjusted && newIndex > oldIndex) newIndex -= 1;
+    if (oldIndex == newIndex) return;
+    final ids = [...visibleIds];
+    final moved = ids.removeAt(oldIndex);
+    ids.insert(newIndex, moved);
+    for (var index = 0; index < ids.length; index++) {
+      for (final item in conversations) {
+        if (item.id == ids[index]) item.order = index;
+      }
+    }
+    _store.saveConversations(conversations);
+    notifyListeners();
+  }
+
+  /// 右键菜单的「上移/下移」：在当前可见列表里交换位置。
+  void moveConversation(String id, int delta) {
+    final ids = visibleConversations.map((item) => item.id).toList();
+    final from = ids.indexOf(id);
+    if (from < 0) return;
+    final to = from + delta;
+    if (to < 0 || to >= ids.length) return;
+    final moved = ids.removeAt(from);
+    ids.insert(to, moved);
+    for (var index = 0; index < ids.length; index++) {
+      for (final item in conversations) {
+        if (item.id == ids[index]) item.order = index;
+      }
+    }
+    _store.saveConversations(conversations);
     notifyListeners();
   }
 
@@ -516,6 +599,8 @@ class AppController extends ChangeNotifier {
         'key': key,
         'prompt': prompt,
         'backend': backend ?? selectedBackend,
+        // 后端暂未识别 access_mode，先随请求带上，界面已按它展示。
+        'access_mode': accessMode.name,
       });
       final task = result is Map<String, dynamic>
           ? TaskItem.fromJson(result)

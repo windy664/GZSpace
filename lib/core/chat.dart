@@ -34,6 +34,7 @@ class Conversation {
     this.workspaceId = '',
     this.lastReadAt = 0,
     this.pinned = false,
+    this.order = 0,
   });
 
   final String id;
@@ -47,6 +48,9 @@ class Conversation {
 
   /// 置顶（右键菜单）。
   bool pinned;
+
+  /// 手动排序位置（拖动会话调整），越小越靠前。
+  int order;
   final List<ChatTurn> turns;
   int updatedAt;
 
