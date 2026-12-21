@@ -901,13 +901,16 @@ class AppController extends ChangeNotifier {
         notifyListeners();
       },
       onError: (Object error) {
+        final wasOnline = eventsOnline;
         eventsOnline = false;
-        if (error is TransportException) lastError = _describe(error);
-        notifyListeners();
+        // 断线重连期间不要每次重试都重建整棵树。
+        if (wasOnline) notifyListeners();
       },
       onDone: () {
-        eventsOnline = false;
-        notifyListeners();
+        if (eventsOnline) {
+          eventsOnline = false;
+          notifyListeners();
+        }
       },
     );
   }

@@ -310,6 +310,7 @@ class _Row extends StatefulWidget {
     required this.onMoveUp,
     required this.onMoveDown,
     required this.onDelete,
+    this.dragHandle,
   });
 
   final int index;
@@ -321,6 +322,9 @@ class _Row extends StatefulWidget {
   final VoidCallback onMoveUp;
   final VoidCallback onMoveDown;
   final VoidCallback onDelete;
+
+  /// 外部注入的拖动入口（由分组提供 Draggable）。
+  final Widget? dragHandle;
 
   @override
   State<_Row> createState() => _RowState();
@@ -359,22 +363,15 @@ class _RowState extends State<_Row> {
               // 悬停出现、按下即拖的手柄；整行长按也能拖。
               SizedBox(
                 width: 16,
-                child: ReorderableDragStartListener(
-                  index: widget.index,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.grab,
-                    child: Tooltip(
-                      message: '按住拖动排序（整行长按也可）',
-                      child: Icon(
-                        Icons.drag_indicator,
-                        size: 14,
-                        color: _hover
-                            ? theme.colorScheme.onSurfaceVariant
-                            : theme.colorScheme.outline.withValues(alpha: 0.7),
-                      ),
+                child:
+                    widget.dragHandle ??
+                    Icon(
+                      Icons.drag_indicator,
+                      size: 14,
+                      color: _hover
+                          ? theme.colorScheme.onSurfaceVariant
+                          : theme.colorScheme.outline.withValues(alpha: 0.7),
                     ),
-                  ),
-                ),
               ),
               Expanded(
                 child: Row(
@@ -722,43 +719,130 @@ class _WorkspaceSection extends StatelessWidget {
             ),
           )
         else
-          ReorderableListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            buildDefaultDragHandles: false,
+          Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
-            itemCount: conversations.length,
-            onReorderItem: (oldIndex, newIndex) => onReorder(
-              conversations.map((item) => item.id).toList(),
-              oldIndex,
-              newIndex,
+            child: Column(
+              children: [
+                for (var index = 0; index < conversations.length; index++)
+                  _DragRow(
+                    key: ValueKey(conversations[index].id),
+                    index: index,
+                    count: conversations.length,
+                    conversation: conversations[index],
+                    active: active,
+                    onTap: onSelectConversation,
+                    onRename: onRenameConversation,
+                    onTogglePin: onTogglePin,
+                    onMove: onMove,
+                    onDelete: onDeleteConversation,
+                    onReorder: (from, to) => onReorder(
+                      conversations.map((item) => item.id).toList(),
+                      from,
+                      to,
+                    ),
+                  ),
+              ],
             ),
-            proxyDecorator: (child, index, animation) => Material(
-              color: Colors.transparent,
-              elevation: 6,
-              borderRadius: BorderRadius.circular(10),
-              child: child,
-            ),
-            itemBuilder: (context, index) {
-              final conversation = conversations[index];
-              return ReorderableDelayedDragStartListener(
-                key: ValueKey(conversation.id),
-                index: index,
-                child: _Row(
-                  index: index,
-                  conversation: conversation,
-                  selected: conversation.id == active?.id,
-                  onTap: () => onSelectConversation(conversation.id),
-                  onRename: () => onRenameConversation(conversation),
-                  onTogglePin: () => onTogglePin(conversation.id),
-                  onMoveUp: () => onMove(conversation.id, -1),
-                  onMoveDown: () => onMove(conversation.id, 1),
-                  onDelete: () => onDeleteConversation(conversation.id),
-                ),
-              );
-            },
           ),
       ],
+    );
+  }
+}
+
+/// 一行会话：整行长按可拖、左侧手柄按下即拖，落到目标行即换位。
+class _DragRow extends StatelessWidget {
+  const _DragRow({
+    super.key,
+    required this.index,
+    required this.count,
+    required this.conversation,
+    required this.active,
+    required this.onTap,
+    required this.onRename,
+    required this.onTogglePin,
+    required this.onMove,
+    required this.onDelete,
+    required this.onReorder,
+  });
+
+  final int index;
+  final int count;
+  final Conversation conversation;
+  final Conversation? active;
+  final void Function(String id) onTap;
+  final void Function(Conversation conversation) onRename;
+  final void Function(String id) onTogglePin;
+  final void Function(String id, int delta) onMove;
+  final void Function(String id) onDelete;
+  final void Function(int from, int to) onReorder;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final row = _Row(
+      index: index,
+      conversation: conversation,
+      selected: conversation.id == active?.id,
+      onTap: () => onTap(conversation.id),
+      onRename: () => onRename(conversation),
+      onTogglePin: () => onTogglePin(conversation.id),
+      onMoveUp: () => onMove(conversation.id, -1),
+      onMoveDown: () => onMove(conversation.id, 1),
+      onDelete: () => onDelete(conversation.id),
+      dragHandle: Draggable<int>(
+        data: index,
+        feedback: _DragFeedback(conversation: conversation),
+        childWhenDragging: const SizedBox(width: 16),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.grab,
+          child: Icon(
+            Icons.drag_indicator,
+            size: 14,
+            color: theme.colorScheme.outline,
+          ),
+        ),
+      ),
+    );
+
+    return DragTarget<int>(
+      onWillAcceptWithDetails: (details) => details.data != index,
+      onAcceptWithDetails: (details) {
+        if (details.data < count && details.data != index) {
+          onReorder(details.data, index);
+        }
+      },
+      builder: (context, candidates, rejected) => LongPressDraggable<int>(
+        data: index,
+        feedback: _DragFeedback(conversation: conversation),
+        childWhenDragging: Opacity(opacity: 0.35, child: row),
+        child: row,
+      ),
+    );
+  }
+}
+
+class _DragFeedback extends StatelessWidget {
+  const _DragFeedback({required this.conversation});
+
+  final Conversation conversation;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surface,
+      elevation: 8,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        width: 220,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        child: Text(
+          conversation.displayTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodyMedium,
+        ),
+      ),
     );
   }
 }

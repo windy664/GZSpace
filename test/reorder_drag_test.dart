@@ -56,8 +56,10 @@ void main() {
     final start = tester.getCenter(find.text('会话甲'));
     final gesture = await tester.startGesture(start);
     await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
-    await gesture.moveBy(const Offset(0, 120));
-    await tester.pump(const Duration(milliseconds: 100));
+    // 移到第二行中心（DragTarget 需要指针落在目标行内）。
+    final target = tester.getCenter(find.text('会话乙'));
+    await gesture.moveBy(target - start);
+    await tester.pump(const Duration(milliseconds: 50));
     await gesture.up();
     await tester.pumpAndSettle();
 

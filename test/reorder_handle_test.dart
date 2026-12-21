@@ -58,8 +58,9 @@ void main() {
     final handle = tester.getCenter(find.byIcon(Icons.drag_indicator).first);
     final drag = await tester.startGesture(handle);
     await tester.pump(const Duration(milliseconds: 50));
-    await drag.moveBy(const Offset(0, 120));
-    await tester.pump(const Duration(milliseconds: 100));
+    final target = tester.getCenter(find.text('会话乙'));
+    await drag.moveBy(target - handle);
+    await tester.pump(const Duration(milliseconds: 50));
     await drag.up();
     await tester.pumpAndSettle();
 

@@ -51,7 +51,9 @@ class _HomePageState extends State<HomePage> {
                     if (showSidebar) ...[
                       SizedBox(
                         width: controller.sidebarWidth,
-                        child: ConversationList(controller: controller),
+                        child: RepaintBoundary(
+                          child: ConversationList(controller: controller),
+                        ),
                       ),
                       _SidebarHandle(controller: controller),
                     ],
