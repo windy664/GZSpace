@@ -75,6 +75,7 @@ class BackendInfo {
     this.model,
     this.description,
     this.supportsResume = false,
+    this.supportsAccessModes = false,
   });
 
   /// 路由键（codex / pi …），`tasks.enqueue` 用的是它。
@@ -88,6 +89,9 @@ class BackendInfo {
   final String? description;
   final bool supportsResume;
 
+  /// 底座是否声明了任务级权限模式（Codex 为 true，pi 为 false）。
+  final bool supportsAccessModes;
+
   /// 界面上显示什么：优先模型名。
   String get label {
     final value = model?.trim();
@@ -100,6 +104,7 @@ class BackendInfo {
     model: json['model'] as String?,
     description: json['description'] as String?,
     supportsResume: json['supports_resume'] as bool? ?? false,
+    supportsAccessModes: json['supports_access_modes'] as bool? ?? false,
   );
 }
 

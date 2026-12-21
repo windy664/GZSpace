@@ -22,6 +22,9 @@ class _RecordingTransport implements Ru41Transport {
 
   @override
   Stream<TransportEvent> events({int? after}) => const Stream.empty();
+  @override
+  Stream<TransportEvent> taskStream(int taskId, {int after = 0}) =>
+      const Stream.empty();
 
   @override
   Future<void> dispose() async {}

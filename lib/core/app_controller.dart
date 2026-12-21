@@ -726,6 +726,7 @@ class AppController extends ChangeNotifier {
         }
         _ensureChatPolling();
         _schedulePersist();
+        _attachRunStream(task.id);
       }
     } on TransportException catch (error) {
       pending
@@ -810,6 +811,9 @@ class AppController extends ChangeNotifier {
         conversation.updatedAt = DateTime.now().millisecondsSinceEpoch;
         changed = true;
       }
+    }
+    if (_runTaskId != null && !byId.containsKey(_runTaskId)) {
+      _detachRunStream();
     }
     if (changed) {
       _schedulePersist();
@@ -940,6 +944,29 @@ class AppController extends ChangeNotifier {
       (raw as List?)?.whereType<Map<String, dynamic>>().map(parse).toList() ??
       <T>[];
 
+  /// 单次运行流（后端上线后开）：`--dart-define=RU41_TASK_STREAM=true`
+  static const bool taskStreamEnabled = bool.fromEnvironment(
+    'RU41_TASK_STREAM',
+  );
+
+  StreamSubscription<TransportEvent>? _runSub;
+  int? _runTaskId;
+
+  void _attachRunStream(int taskId) {
+    if (!taskStreamEnabled) return;
+    _runSub?.cancel();
+    _runTaskId = taskId;
+    _runSub = _transport
+        ?.taskStream(taskId)
+        .listen(applyRunEvent, onError: (Object _) {});
+  }
+
+  void _detachRunStream() {
+    _runSub?.cancel();
+    _runSub = null;
+    _runTaskId = null;
+  }
+
   Timer? _refreshTimer;
   bool _needTasks = false;
   bool _needInteractions = false;
@@ -1042,6 +1069,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _detachRunStream();
     _refreshTimer?.cancel();
     themeModeNotifier.dispose();
     _persist?.cancel();

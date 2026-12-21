@@ -54,6 +54,12 @@ abstract class Ru41Transport {
   /// [after] 是事件游标起点（SSE 用，避免重放历史）；FFI 忽略。
   Stream<TransportEvent> events({int? after});
 
+  /// 单次运行的流式事件（`GET /api/v1/tasks/{id}/stream`）。
+  ///
+  /// 默认空实现：后端运行流尚未上线，FFI 瘦核心也没有这个概念。
+  Stream<TransportEvent> taskStream(int taskId, {int after = 0}) =>
+      const Stream.empty();
+
   Future<void> dispose();
 }
 

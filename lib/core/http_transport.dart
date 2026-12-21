@@ -52,6 +52,7 @@ class HttpTransport implements Ru41Transport {
       'default_backend': '',
       'todo_offset_minutes': 480,
       'worker_active': body['worker_active'] ?? false,
+      'task_running': body['task_running'] ?? body['worker_active'] ?? false,
       'event_cursor': body['event_cursor'] ?? 0,
     };
   }
@@ -187,6 +188,47 @@ class HttpTransport implements Ru41Transport {
       _uri('/api/v1/todos/$id/$action'),
       body: body.isEmpty ? null : body,
     );
+  }
+
+  /// `GET /api/v1/tasks/{id}/stream?after=<seq>`：正文/思考/工具增量。
+  ///
+  /// 事件形状（Ru41 `docs/streaming-events.md`）：
+  /// `{kind, task_id, run_id, seq, payload}`；这里把 payload 摊平进 data。
+  @override
+  Stream<TransportEvent> taskStream(int taskId, {int after = 0}) async* {
+    final uri = _uri('/api/v1/tasks/$taskId/stream', {'after': '$after'});
+    final request = http.Request('GET', uri)
+      ..headers.addAll({..._headers, 'accept': 'text/event-stream'});
+    final response = await _client
+        .send(request)
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) {
+      throw TransportException(
+        'stream_${response.statusCode}',
+        'task stream unavailable',
+        retryable: response.statusCode >= 500,
+        statusCode: response.statusCode,
+      );
+    }
+    final parser = SseFrameParser();
+    await for (final line
+        in response.stream
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())) {
+      final frame = parser.addLine(line);
+      if (frame == null) continue;
+      final decoded = jsonDecode(frame.data);
+      if (decoded is! Map<String, dynamic>) continue;
+      final payload = decoded['payload'];
+      yield TransportEvent(
+        type: decoded['kind'] as String? ?? frame.event ?? 'run.event',
+        data: {
+          if (payload is Map<String, dynamic>) ...payload,
+          'task_id': decoded['task_id'] ?? taskId,
+          if (decoded['seq'] != null) 'seq': decoded['seq'],
+        },
+      );
+    }
   }
 
   @override

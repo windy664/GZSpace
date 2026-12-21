@@ -151,6 +151,7 @@ class MetaStatus {
     required this.todoOffsetMinutes,
     required this.workerActive,
     this.eventCursor = 0,
+    this.taskRunning = false,
   });
 
   final int abiVersion;
@@ -165,6 +166,9 @@ class MetaStatus {
   /// 当前事件游标：SSE 从这里开始订阅，避免重放历史。
   final int eventCursor;
 
+  /// 是否有任务正在执行（`task_running`，比 worker_active 语义准确）。
+  final bool taskRunning;
+
   factory MetaStatus.fromJson(Map<String, dynamic> json) => MetaStatus(
     abiVersion: (json['abi_version'] as num?)?.toInt() ?? 0,
     dbPath: json['db_path'] as String? ?? '',
@@ -172,5 +176,9 @@ class MetaStatus {
     todoOffsetMinutes: (json['todo_offset_minutes'] as num?)?.toInt() ?? 480,
     workerActive: json['worker_active'] as bool? ?? false,
     eventCursor: (json['event_cursor'] as num?)?.toInt() ?? 0,
+    taskRunning:
+        json['task_running'] as bool? ??
+        json['worker_active'] as bool? ??
+        false,
   );
 }

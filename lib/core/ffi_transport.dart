@@ -225,6 +225,11 @@ class FfiTransport implements Ru41Transport {
   @override
   Stream<TransportEvent> events({int? after}) => _events.stream;
 
+  /// FFI 瘦核心没有运行流（没有底座进程）。
+  @override
+  Stream<TransportEvent> taskStream(int taskId, {int after = 0}) =>
+      const Stream.empty();
+
   /// 读取 `meta.status` 并记录 db 路径，供 [label] 展示。
   Future<void> primeStatus() async {
     final status = await call('meta.status');
