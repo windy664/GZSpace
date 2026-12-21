@@ -35,28 +35,6 @@ class TasksView extends StatelessWidget {
               message: controller.lastError!,
               onRetry: controller.refreshAll,
             ),
-          if (controller.engineActive == false)
-            Container(
-              width: double.infinity,
-              color: Theme.of(context).colorScheme.secondaryContainer,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  const Icon(Icons.info_outline, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '本机没有执行器：任务会停在排队，等 worker 启动后才执行。',
-                      style: TextStyle(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onSecondaryContainer,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           if (controller.busy) const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: controller.tasks.isEmpty

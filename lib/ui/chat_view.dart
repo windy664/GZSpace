@@ -961,16 +961,7 @@ class _ComposerState extends State<_Composer> {
                           const SizedBox(width: 4),
                           _AccessModeButton(controller: widget.controller),
                           const SizedBox(width: 4),
-                          if (widget.controller.engineActive == false)
-                            Flexible(
-                              child: Text(
-                                '本机没有执行器，消息会排队',
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
+
                           const Spacer(),
                           if (widget.controller.backends.isNotEmpty)
                             _BackendChip(controller: widget.controller)
