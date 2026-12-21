@@ -15,9 +15,44 @@ Ru41 目前只有**动作级审批**（每个风险操作产生一条 `Interacti
 `docs/usage.md`（commit `b4a6861`）已声明 access_mode 暂不支持。本提案给出
 补齐它需要的最小改动面与语义，供实现时对齐。
 
-## 2. 四种模式的语义
+## 2. 原则：模式只是界面层，后端按原生能力说话
 
-| 模式 | 允许的动作 | 审批行为 | 底座映射 |
+**不强行把 Codex 的沙箱模型套到 pi 上。** 两个底座的「原生控制点」本来就不同：
+
+| 底座 | 原生控制点 | 原生取值 |
+|---|---|---|
+| Codex | sandbox 模式 | `read-only` / `workspace-write` / `danger-full-access` |
+| pi | 工具白名单 + 扩展列表 | `--tools read,write,…`、`--extension <file>` |
+
+所以接口应该暴露**底座自己声明的能力**，前端照着渲染：
+
+```json
+// GET /api/v1/backends
+{ "id": "codex",
+  "access_modes": [
+    {"id":"read_only","label":"只读","native":"sandbox=read-only"},
+    {"id":"workspace_write","label":"可写工作区","native":"sandbox=workspace-write"},
+    {"id":"full_access","label":"无限制","native":"sandbox=danger-full-access"}
+  ]}
+{ "id": "pi",
+  "tool_presets": [
+    {"id":"read_only","label":"只读工具","tools":"read,grep"},
+    {"id":"standard","label":"标准工具","tools":"read,write,edit,bash"}
+  ],
+  "supports_access_modes": false
+}
+```
+
+前端规则：
+
+- 后端声明了什么就显示什么，**不发明选项**；
+- 底座不支持（`supports_access_modes=false`）时，不显示模式菜单；
+- 四种中文标签（计划/变更前确认/自主/完全访问）只有在后端给出**等价原生项**时才作为显示名使用，否则显示原生名称。
+
+## 2.1 四种模式（仅当底座声明等价项时）
+
+下表是「如果底座愿意提供这四种语义」，分别对应到什么原生能力。
+`confirm` 是现有行为，其余三种都需要后端补齐。
 |---|---|---|---|
 | `plan` | 只读：浏览、检索、读文件 | 任何写/执行直接拒绝，**不产生 Interaction** | Codex：`--sandbox read-only`；pi：只读工具白名单 |
 | `confirm` | 读写 + 执行 | **每个**风险操作都产生 Interaction（当前行为） | Codex：`workspace-write` + approval 走宿主通道 |
