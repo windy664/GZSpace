@@ -15,6 +15,7 @@ Future<void> main(List<String> args) async {
   );
   var count = 0;
   await for (final event in transport.taskStream(taskId)) {
+    // ignore: avoid_print
     print('${event.type}\t${event.data}');
     if (++count >= 12) break;
   }
