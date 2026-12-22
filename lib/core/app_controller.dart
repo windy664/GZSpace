@@ -830,8 +830,11 @@ class AppController extends ChangeNotifier {
         changed = true;
       }
     }
-    if (_runTaskId != null && !byId.containsKey(_runTaskId)) {
-      _detachRunStream();
+    if (_runTaskId != null) {
+      final tracked = byId[_runTaskId];
+      if (tracked == null || tracked.status.isTerminal) {
+        _detachRunStream();
+      }
     }
     if (changed) {
       _schedulePersist();
@@ -985,6 +988,15 @@ class AppController extends ChangeNotifier {
     _runTaskId = null;
   }
 
+  Timer? _streamNotifyTimer;
+
+  void _scheduleStreamNotify() {
+    if (_streamNotifyTimer?.isActive ?? false) return;
+    _streamNotifyTimer = Timer(const Duration(milliseconds: 80), () {
+      notifyListeners();
+    });
+  }
+
   Timer? _refreshTimer;
   bool _needTasks = false;
   bool _needInteractions = false;
@@ -1007,17 +1019,20 @@ class AppController extends ChangeNotifier {
     for (final conversation in conversations) {
       for (final turn in conversation.turns) {
         if (turn.taskId != taskId || turn.role != ChatRole.assistant) continue;
+        var handled = false;
         switch (event.type) {
           case 'run.delta':
           case 'agent.delta':
             final text = data['text'] as String? ?? '';
             if (text.isEmpty) return;
             turn.text += text;
+            handled = true;
           case 'run.thinking':
           case 'agent.thinking':
             final text = data['text'] as String? ?? '';
             if (text.isEmpty) return;
             turn.thinking += text;
+            handled = true;
           case 'run.tool':
           case 'agent.tool':
             final name = data['tool'] as String? ?? '';
@@ -1037,8 +1052,9 @@ class AppController extends ChangeNotifier {
                 ..status = 'done'
                 ..detail = data['detail'] as String? ?? existing.first.detail;
             }
+            handled = true;
         }
-        notifyListeners();
+        if (handled) _scheduleStreamNotify();
         return;
       }
     }
@@ -1087,6 +1103,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _streamNotifyTimer?.cancel();
     _detachRunStream();
     _refreshTimer?.cancel();
     themeModeNotifier.dispose();
