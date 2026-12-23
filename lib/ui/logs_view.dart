@@ -1,9 +1,14 @@
+import 'package:flutter/services.dart';
+import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_controller.dart';
 import '../core/models.dart';
+import 'app_menu.dart';
+import 'widgets.dart';
 
-/// 日志：事件流的可读视图（时间 / 级别 / 来源 / 内容）。
+/// 日志 = 任务运行记录。Ru41 的「任务」本身就是一次运行日志，
+/// 所以不再单独占一个入口。
 class LogsView extends StatelessWidget {
   const LogsView({super.key, required this.controller});
 
@@ -17,7 +22,7 @@ class LogsView extends StatelessWidget {
         title: const Text('日志'),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 8),
             child: Row(
               children: [
                 Icon(
@@ -35,117 +40,213 @@ class LogsView extends StatelessWidget {
               ],
             ),
           ),
+          IconButton(
+            tooltip: '刷新',
+            onPressed: controller.busy ? null : controller.refreshAll,
+            icon: const Icon(Icons.refresh),
+          ),
         ],
       ),
-      body: controller.events.isEmpty
-          ? Center(
-              child: Text(
-                '等待事件…',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              itemCount: controller.events.length,
-              separatorBuilder: (_, _) =>
-                  Divider(height: 1, color: theme.colorScheme.outlineVariant),
-              itemBuilder: (context, index) =>
-                  _LogRow(event: controller.events[index]),
+      body: Column(
+        children: [
+          if (controller.lastError != null)
+            ErrorBanner(
+              message: controller.lastError!,
+              onRetry: controller.refreshAll,
             ),
+          if (controller.busy) const LinearProgressIndicator(minHeight: 2),
+          Expanded(
+            child: controller.tasks.isEmpty
+                ? Center(
+                    child: Text(
+                      '还没有运行记录',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                : RefreshIndicator(
+                    onRefresh: controller.refreshTasks,
+                    child: ListView.separated(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      itemCount: controller.tasks.length,
+                      separatorBuilder: (_, _) => Divider(
+                        height: 1,
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                      itemBuilder: (context, index) => _TaskRow(
+                        task: controller.tasks[index],
+                        controller: controller,
+                      ),
+                    ),
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }
 
-class _LogRow extends StatelessWidget {
-  const _LogRow({required this.event});
+class _TaskRow extends StatefulWidget {
+  const _TaskRow({required this.task, required this.controller});
 
-  final DomainEvent event;
+  final TaskItem task;
+  final AppController controller;
+
+  @override
+  State<_TaskRow> createState() => _TaskRowState();
+}
+
+class _TaskRowState extends State<_TaskRow> {
+  bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final level = _level(event);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 64,
-            child: Text(
-              formatClock(event.occurredAt),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.outline,
-                fontFeatures: const [FontFeature.tabularFigures()],
+    final task = widget.task;
+    final firstLine = (task.summary ?? '')
+        .split('\n')
+        .firstWhere((line) => line.trim().isNotEmpty, orElse: () => '')
+        .trim();
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onTap: () => _openDetail(context),
+        onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
+        child: Container(
+          color: _hover
+              ? theme.colorScheme.surfaceContainerLow
+              : Colors.transparent,
+          padding: const EdgeInsets.fromLTRB(20, 11, 16, 11),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 5),
+                child: Icon(
+                  task.status == TaskStatus.running
+                      ? Icons.autorenew
+                      : Icons.circle,
+                  size: task.status == TaskStatus.running ? 14 : 8,
+                  color: statusColor(context, task.status),
+                ),
               ),
-            ),
-          ),
-          SizedBox(
-            width: 44,
-            child: Text(
-              level.label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: level.color(theme),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      firstLine.isEmpty ? '任务 #${task.id}' : firstLine,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '#${task.id} · ${task.backend} · ${task.status.label}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.outline,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
-          SizedBox(
-            width: 88,
-            child: Text(
-              _source(event.kind),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              _message(event),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  ({String label, Color Function(ThemeData) color}) _level(DomainEvent event) {
-    final status = event.status;
-    if (status == 'failed' || status == 'expired' || status == 'cancelled') {
-      return (label: '错误', color: (theme) => theme.colorScheme.error);
-    }
-    if (status == 'running' || status == 'pending' || status == 'queued') {
-      return (label: '提示', color: (theme) => theme.colorScheme.tertiary);
-    }
-    return (label: '信息', color: (theme) => theme.colorScheme.onSurfaceVariant);
+  Future<void> _menu(BuildContext context, Offset position) async {
+    final task = widget.task;
+    await showAppMenu(context, position, [
+      AppMenuEntry(
+        label: '查看全文',
+        icon: Icons.article_outlined,
+        onSelected: () => _openDetail(context),
+      ),
+      if ((task.summary ?? '').isNotEmpty)
+        AppMenuEntry(
+          label: '复制摘要',
+          icon: Icons.copy_outlined,
+          onSelected: () {
+            Clipboard.setData(ClipboardData(text: task.summary!));
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(const SnackBar(content: Text('已复制')));
+          },
+        ),
+      if (!task.status.isTerminal)
+        AppMenuEntry(
+          label: '取消任务',
+          icon: Icons.stop_circle_outlined,
+          danger: true,
+          onSelected: () => widget.controller.cancelTask(task.id),
+        ),
+      if (task.status == TaskStatus.failed)
+        AppMenuEntry(
+          label: '重试',
+          icon: Icons.refresh,
+          onSelected: () => widget.controller.retryTask(task.id),
+        ),
+    ]);
   }
 
-  String _source(String kind) {
-    final dot = kind.indexOf('.');
-    return dot > 0 ? kind.substring(0, dot) : kind;
+  Future<void> _openDetail(BuildContext context) async {
+    final task = widget.task;
+    final summary = task.summary?.trim() ?? '';
+    await showDialog<void>(
+      context: context,
+      builder: (context) => Dialog(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760, maxHeight: 640),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '#${task.id} · ${task.backend} · ${task.status.label}',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '关闭',
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: summary.isEmpty
+                      ? Text(
+                          '这次运行没有输出摘要。',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        )
+                      : GptMarkdown(
+                          summary,
+                          onCodeCopy: (code) {
+                            Clipboard.setData(ClipboardData(text: code));
+                          },
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
-
-  String _message(DomainEvent event) {
-    final parts = <String>[
-      event.kind,
-      if (event.taskId != null) '#${event.taskId}',
-      if (event.status.isNotEmpty) event.status,
-    ];
-    return parts.join(' · ');
-  }
-}
-
-String _two(int value) => value.toString().padLeft(2, '0');
-
-String formatClock(String iso) {
-  final parsed = DateTime.tryParse(iso);
-  if (parsed == null) return iso;
-  final local = parsed.toLocal();
-  return '${_two(local.hour)}:${_two(local.minute)}:${_two(local.second)}';
 }

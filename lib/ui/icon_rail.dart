@@ -49,18 +49,11 @@ class IconRail extends StatelessWidget {
             onTap: () => onSelect(1),
           ),
           _RailButton(
-            icon: Icons.task_alt_outlined,
-            selectedIcon: Icons.task_alt,
-            tooltip: '任务',
-            selected: index == 2,
-            onTap: () => onSelect(2),
-          ),
-          _RailButton(
             icon: Icons.receipt_long_outlined,
             selectedIcon: Icons.receipt_long,
             tooltip: '日志',
-            selected: index == 3,
-            onTap: () => onSelect(3),
+            selected: index == 2,
+            onTap: () => onSelect(2),
           ),
           const Spacer(),
           _RailButton(

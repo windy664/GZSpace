@@ -7,7 +7,6 @@ import 'conversation_list.dart';
 import 'icon_rail.dart';
 import 'logs_view.dart';
 import 'schedule_view.dart';
-import 'tasks_view.dart';
 
 /// 外壳：图标栏 +（对话页额外有会话历史）+ 内容。
 class HomePage extends StatefulWidget {
@@ -32,7 +31,6 @@ class _HomePageState extends State<HomePage> {
         final pages = <Widget>[
           ChatView(controller: controller),
           ScheduleView(controller: controller),
-          TasksView(controller: controller),
           LogsView(controller: controller),
         ];
 
@@ -82,11 +80,6 @@ class _HomePageState extends State<HomePage> {
                     ),
                     selectedIcon: const Icon(Icons.calendar_month),
                     label: '日程',
-                  ),
-                  const NavigationDestination(
-                    icon: Icon(Icons.task_alt_outlined),
-                    selectedIcon: Icon(Icons.task_alt),
-                    label: '任务',
                   ),
                   const NavigationDestination(
                     icon: Icon(Icons.receipt_long_outlined),
