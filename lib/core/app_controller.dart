@@ -1004,6 +1004,7 @@ class AppController extends ChangeNotifier {
   /// 单次运行流（后端上线后开）：`--dart-define=RU41_TASK_STREAM=true`
   static const bool taskStreamEnabled = bool.fromEnvironment(
     'RU41_TASK_STREAM',
+    defaultValue: true,
   );
 
   StreamSubscription<TransportEvent>? _runSub;
