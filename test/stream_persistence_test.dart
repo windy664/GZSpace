@@ -18,6 +18,7 @@ class _Tasks implements Ru41Transport {
   @override
   Future<dynamic> call(String method, [Map<String, dynamic>? params]) async {
     if (method == 'tasks.list') return [task];
+    if (method == 'tasks.get') return task;
     if (method == 'interactions.list') return const [];
     if (method == 'meta.status') return null;
     return null;
@@ -83,5 +84,20 @@ void main() {
     expect(turn.text, '明天 3-4 节数据库系统');
     expect(turn.thinking, '先调 jwxt', reason: '轮询不能把思考抹掉');
     expect(turn.tools.map((item) => item.name), contains('jwxt.classes'));
+  });
+
+  test('聊天轮询只拉单个任务（tasks.get）', () async {
+    final transport = _Tasks();
+    final controller = AppController(transport);
+    addTearDown(controller.dispose);
+
+    var notifies = 0;
+    controller.addListener(() => notifies++);
+    await controller.refreshTask(42);
+
+    final task = controller.tasks.single;
+    expect(task.id, 42);
+    expect(task.status, TaskStatus.running);
+    expect(notifies, greaterThan(0));
   });
 }

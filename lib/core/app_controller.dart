@@ -534,7 +534,7 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     try {
       final results = await Future.wait([
-        transport.call('tasks.list', {'limit': 50}),
+        transport.call('tasks.list', {'limit': 20}),
         transport.call('interactions.list'),
         transport.call('todos.overview', {'limit': 100}),
         transport.call('meta.status'),
@@ -574,13 +574,37 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 只刷新一个任务（聊天轮询用）：避免每次拉整表。
+  Future<void> refreshTask(int id) async {
+    final transport = _transport;
+    if (transport == null) return;
+    var changed = false;
+    try {
+      final result = await transport.call('tasks.get', {'id': id});
+      if (result is Map<String, dynamic>) {
+        final next = TaskItem.fromJson(result);
+        final old = tasks.where((item) => item.id == id).toList();
+        if (old.isEmpty || old.first.signature != next.signature) {
+          tasks = [next, ...tasks.where((item) => item.id != id)];
+          changed = true;
+        }
+        _syncChatFromTasks();
+      }
+    } catch (error) {
+      final message = _describe(error);
+      changed = lastError != message;
+      lastError = message;
+    }
+    if (changed) notifyListeners();
+  }
+
   Future<void> refreshTasks() async {
     final transport = _transport;
     if (transport == null) return;
     var changed = false;
     try {
       final next = _decodeList(
-        await transport.call('tasks.list', {'limit': 50}),
+        await transport.call('tasks.list', {'limit': 20}),
         TaskItem.fromJson,
       );
       changed =
@@ -790,15 +814,23 @@ class AppController extends ChangeNotifier {
   void _ensureChatPolling() {
     if (_chatPoll?.isActive ?? false) return;
     _chatPoll = Timer.periodic(const Duration(milliseconds: 1500), (timer) {
-      final running = conversations.any(
-        (item) => item.turns.any((turn) => turn.running),
-      );
-      if (!running) {
+      // 只轮询「正在跑的那一个任务」，而不是整张任务表。
+      int? runningTaskId;
+      for (final conversation in conversations) {
+        for (final turn in conversation.turns.reversed) {
+          if (turn.running && turn.taskId != null) {
+            runningTaskId = turn.taskId;
+            break;
+          }
+        }
+        if (runningTaskId != null) break;
+      }
+      if (runningTaskId == null) {
         timer.cancel();
         _chatPoll = null;
         return;
       }
-      refreshTasks();
+      refreshTask(runningTaskId);
     });
   }
 
