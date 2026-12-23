@@ -74,7 +74,9 @@ class AppController extends ChangeNotifier {
     }
     final fromMeta = meta?.defaultBackend;
     if (fromMeta != null && fromMeta.isNotEmpty) return fromMeta;
-    return backends.isEmpty ? null : backends.first.id;
+    // 不猜「第一个底座」：Ru41 的默认底座是配置项（当前 pi），
+    // 前端不知道就不能假装知道；null 表示「用后端默认」。
+    return null;
   }
 
   /// 界面上展示的模型名：优先底座上报的 model，其次 id。

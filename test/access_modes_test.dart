@@ -45,6 +45,7 @@ void main() {
       Conversation(id: 'c1', updatedAt: 1, turns: []),
     );
     controller.selectConversation('c1');
+    controller.selectBackend('codex');
     controller.backends = const [
       BackendInfo(
         id: 'codex',

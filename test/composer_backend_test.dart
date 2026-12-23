@@ -46,8 +46,9 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(controller.activeBackend, 'codex');
-    await tester.tap(find.text('codex'));
+    // 没有选择、后端也没给默认时显示「默认模型」，不猜第一个。
+    expect(controller.activeBackend, isNull);
+    await tester.tap(find.text('默认模型'));
     await tester.pumpAndSettle();
 
     // 菜单里显示的是模型名，不是路由键。
