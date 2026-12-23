@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_controller.dart';
+import '../core/models_local.dart';
 import '../core/transport.dart';
+import 'app_menu.dart';
 
-/// 日程：jwxt 课表网格 + 当日安排占位。
+/// 日程：Ru41 统一日程（与学习通双向同步）。
 ///
-/// 课表数据源暂定 jwxt 快照（`StoredMeeting` 形状）。后端目前**没有**
-/// 课表 HTTP 接口，这里的调用会明确失败并展示缺口，不假装有数据。
+/// 只接 `calendar.*`：课表、手建日程、学习通同步回来的条目都在这里，
+/// 前端不再单独画 jwxt 课表。
 class ScheduleView extends StatefulWidget {
   const ScheduleView({super.key, required this.controller});
 
@@ -16,48 +18,10 @@ class ScheduleView extends StatefulWidget {
   State<ScheduleView> createState() => _ScheduleViewState();
 }
 
-class _CourseMeeting {
-  const _CourseMeeting({
-    required this.course,
-    required this.weekday,
-    required this.startSection,
-    required this.endSection,
-    this.classroom = '',
-    this.teacher = '',
-  });
-
-  final String course;
-
-  /// 1=周一 … 7=周日。
-  final int weekday;
-  final int startSection;
-  final int endSection;
-  final String classroom;
-  final String teacher;
-
-  factory _CourseMeeting.fromJson(Map<String, dynamic> json) => _CourseMeeting(
-    course: json['course'] as String? ?? '',
-    weekday: (json['weekday'] as num?)?.toInt() ?? 0,
-    startSection: (json['start_section'] as num?)?.toInt() ?? 0,
-    endSection:
-        (json['end_section'] as num?)?.toInt() ??
-        (json['start_section'] as num?)?.toInt() ??
-        0,
-    classroom: json['classroom'] as String? ?? '',
-    teacher: json['teacher'] as String? ?? '',
-  );
-}
-
 class _ScheduleViewState extends State<ScheduleView> {
-  final List<_CourseMeeting> _meetings = [];
+  List<EventOccurrence> _events = const [];
   String? _notice;
   bool _loading = false;
-  int? _week;
-
-  static const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-
-  /// 节次分组：与课表常见的两节连排一致。
-  static const _sections = [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10), (11, 12)];
 
   @override
   void initState() {
@@ -73,52 +37,38 @@ class _ScheduleViewState extends State<ScheduleView> {
       _notice = null;
     });
     try {
-      final result = await transport.call('timetable.week', {'days': 7});
-      final list = <_CourseMeeting>[];
-      int? week;
-      if (result is Map<String, dynamic>) {
-        // /api/v1/timetable：{ week, semester_start, days: [{ meetings: [...] }] }
-        week = (result['week'] as num?)?.toInt();
-        final days = result['days'];
-        if (days is List) {
-          for (final day in days.whereType<Map<String, dynamic>>()) {
-            final meetings = day['meetings'];
-            if (meetings is! List) continue;
-            for (final item in meetings.whereType<Map<String, dynamic>>()) {
-              list.add(_CourseMeeting.fromJson(item));
-            }
-          }
-        }
-      } else if (result is List) {
-        // 兼容早期的平面列表形态。
-        for (final item in result.whereType<Map<String, dynamic>>()) {
-          list.add(_CourseMeeting.fromJson(item));
-        }
-      }
+      final result = await transport.call('calendar.list', {
+        'days': 7,
+        'limit': 100,
+      });
+      final list = (result as List?)
+          ?.whereType<Map<String, dynamic>>()
+          .map(EventOccurrence.fromJson)
+          .toList();
       if (!mounted) return;
       setState(() {
-        _week = week;
-        _meetings
-          ..clear()
-          ..addAll(
-            list.where((item) => item.weekday >= 1 && item.weekday <= 7),
-          );
+        _events = list ?? const [];
       });
     } on TransportException catch (error) {
       if (!mounted) return;
       setState(() {
         _notice = error.code == 'unknown_method'
-            ? '后端还没有课表接口（需要 timetable.week 或 GET /api/v1/timetable）'
-            : '课表加载失败：${error.code}';
+            ? '后端还没有日程接口（需要 calendar.list）'
+            : '日程加载失败：${_describe(error)}';
       });
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  String _describe(TransportException error) =>
+      error.code == 'network' ? '网络超时或连接中断' : error.code;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final days = _groupByDay();
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('日程'),
@@ -129,6 +79,11 @@ class _ScheduleViewState extends State<ScheduleView> {
             icon: const Icon(Icons.refresh),
           ),
         ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _create(context),
+        icon: const Icon(Icons.add),
+        label: const Text('新建日程'),
       ),
       body: Column(
         children: [
@@ -146,150 +101,432 @@ class _ScheduleViewState extends State<ScheduleView> {
             ),
           if (_loading) const LinearProgressIndicator(minHeight: 2),
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        '课程表',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+            child: days.isEmpty
+                ? Center(
+                    child: Text(
+                      '这周还没有日程',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
-                      if (_week != null) ...[
-                        const SizedBox(width: 8),
-                        Text(
-                          '第 $_week 周',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.outline,
-                          ),
-                        ),
+                    ),
+                  )
+                : RefreshIndicator(
+                    onRefresh: _load,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
+                      children: [
+                        for (final day in days) ...[
+                          _DayHeader(date: day.key, count: day.value.length),
+                          for (final event in day.value)
+                            _EventRow(
+                              event: event,
+                              onCancel: () => _cancel(event),
+                            ),
+                        ],
                       ],
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  _Timetable(meetings: _meetings, weekdays: _weekdays),
-                  const SizedBox(height: 28),
-                  Text(
-                    '当日安排',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '（待接入：calendar.* / 课程提醒）',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.outline,
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ),
         ],
       ),
     );
   }
+
+  /// 按本地日期分组，今天在最前，其余按时间。
+  List<MapEntry<DateTime, List<EventOccurrence>>> _groupByDay() {
+    final map = <DateTime, List<EventOccurrence>>{};
+    for (final event in _events) {
+      final start = DateTime.fromMillisecondsSinceEpoch(event.startsAt * 1000)
+          .toLocal();
+      final day = DateTime(start.year, start.month, start.day);
+      map.putIfAbsent(day, () => []).add(event);
+    }
+    final entries = map.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    for (final entry in entries) {
+      entry.value.sort((a, b) => a.startsAt.compareTo(b.startsAt));
+    }
+    return entries;
+  }
+
+  Future<void> _cancel(EventOccurrence event) async {
+    final transport = widget.controller.transport;
+    if (transport == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('取消这条日程？'),
+        content: Text(event.title),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('保留'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('取消日程'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await transport.call('calendar.cancel', {'id': event.eventId});
+      await _load();
+    } on TransportException catch (error) {
+      if (!mounted) return;
+      setState(() => _notice = '取消失败：${_describe(error)}');
+    }
+  }
+
+  Future<void> _create(BuildContext context) async {
+    final transport = widget.controller.transport;
+    if (transport == null) return;
+    final draft = await showDialog<_EventDraft>(
+      context: context,
+      builder: (context) => const _CreateDialog(),
+    );
+    if (draft == null || !mounted) return;
+
+    // 冲突检查：只提示，不阻止（用户可能就是要并行）。
+    try {
+      final conflicts = await transport.call('calendar.conflicts', {
+        'start': draft.startsAt,
+        'end': draft.endsAt,
+      });
+      final list = (conflicts as List?) ?? const [];
+      if (list.isNotEmpty && mounted) {
+        final go = await showDialog<bool>(
+          context: this.context,
+          builder: (context) => AlertDialog(
+            title: const Text('这个时间段已有日程'),
+            content: Text(
+              list
+                  .whereType<Map<String, dynamic>>()
+                  .map((item) => '· ${item['title']}')
+                  .join('\n'),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('换时间'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('仍然创建'),
+              ),
+            ],
+          ),
+        );
+        if (go != true) return;
+      }
+    } on TransportException {
+      // 冲突接口不可用时直接创建；后端会保证数据一致。
+    }
+
+    try {
+      await transport.call('calendar.create', {
+        'title': draft.title,
+        'starts_at': draft.startsAt,
+        'ends_at': draft.endsAt,
+        if (draft.location.isNotEmpty) 'location': draft.location,
+        'recurrence': 'none',
+      });
+      await _load();
+    } on TransportException catch (error) {
+      if (!mounted) return;
+      setState(() => _notice = '创建失败：${_describe(error)}');
+    }
+  }
 }
 
-class _Timetable extends StatelessWidget {
-  const _Timetable({required this.meetings, required this.weekdays});
+class _EventDraft {
+  const _EventDraft({
+    required this.title,
+    required this.startsAt,
+    required this.endsAt,
+    required this.location,
+  });
 
-  final List<_CourseMeeting> meetings;
-  final List<String> weekdays;
+  final String title;
+  final int startsAt;
+  final int endsAt;
+  final String location;
+}
+
+class _CreateDialog extends StatefulWidget {
+  const _CreateDialog();
+
+  @override
+  State<_CreateDialog> createState() => _CreateDialogState();
+}
+
+class _CreateDialogState extends State<_CreateDialog> {
+  final _title = TextEditingController();
+  final _location = TextEditingController();
+  DateTime _date = DateTime.now();
+  TimeOfDay _start = const TimeOfDay(hour: 9, minute: 0);
+  TimeOfDay _end = const TimeOfDay(hour: 10, minute: 0);
+  String? _error;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _location.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked != null) setState(() => _date = picked);
+  }
+
+  Future<void> _pickTime({required bool start}) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: start ? _start : _end,
+    );
+    if (picked == null) return;
+    setState(() {
+      if (start) {
+        _start = picked;
+      } else {
+        _end = picked;
+      }
+    });
+  }
+
+  DateTime _at(TimeOfDay time) =>
+      DateTime(_date.year, _date.month, _date.day, time.hour, time.minute);
+
+  void _submit() {
+    final title = _title.text.trim();
+    if (title.isEmpty) {
+      setState(() => _error = '标题不能为空');
+      return;
+    }
+    final start = _at(_start);
+    final end = _at(_end);
+    if (!end.isAfter(start)) {
+      setState(() => _error = '结束时间要晚于开始时间');
+      return;
+    }
+    Navigator.of(context).pop(
+      _EventDraft(
+        title: title,
+        startsAt: start.millisecondsSinceEpoch ~/ 1000,
+        endsAt: end.millisecondsSinceEpoch ~/ 1000,
+        location: _location.text.trim(),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Table(
-      border: TableBorder.all(color: theme.colorScheme.outlineVariant),
-      columnWidths: const {0: FixedColumnWidth(52)},
-      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-      children: [
-        TableRow(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerLow,
-          ),
+    String two(int value) => value.toString().padLeft(2, '0');
+    return AlertDialog(
+      title: const Text('新建日程'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SizedBox(height: 34),
-            for (final day in weekdays)
-              Center(child: Text(day, style: theme.textTheme.labelSmall)),
-          ],
-        ),
-        for (final (start, end) in _ScheduleViewState._sections)
-          TableRow(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Center(
-                  child: Text(
-                    '$start-$end',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+            TextField(
+              controller: _title,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '标题',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _location,
+              decoration: const InputDecoration(
+                labelText: '地点（可选）',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                TextButton.icon(
+                  onPressed: _pickDate,
+                  icon: const Icon(Icons.event, size: 16),
+                  label: Text(
+                    '${_date.year}-${two(_date.month)}-${two(_date.day)}',
                   ),
                 ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () => _pickTime(start: true),
+                  child: Text('${two(_start.hour)}:${two(_start.minute)}'),
+                ),
+                const Text('–'),
+                TextButton(
+                  onPressed: () => _pickTime(start: false),
+                  child: Text('${two(_end.hour)}:${two(_end.minute)}'),
+                ),
+              ],
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               ),
-              for (var day = 1; day <= 7; day++)
-                _Cell(meeting: _find(day, start, end)),
-            ],
-          ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('创建')),
       ],
     );
   }
-
-  _CourseMeeting? _find(int weekday, int start, int end) {
-    for (final item in meetings) {
-      if (item.weekday != weekday) continue;
-      final overlaps = item.startSection <= end && item.endSection >= start;
-      if (overlaps) return item;
-    }
-    return null;
-  }
 }
 
-class _Cell extends StatelessWidget {
-  const _Cell({this.meeting});
+class _DayHeader extends StatelessWidget {
+  const _DayHeader({required this.date, required this.count});
 
-  final _CourseMeeting? meeting;
+  final DateTime date;
+  final int count;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final item = meeting;
-    if (item == null) {
-      return const SizedBox(height: 54);
-    }
-    return Container(
-      height: 54,
-      padding: const EdgeInsets.all(4),
-      color: theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+    final now = DateTime.now();
+    final today =
+        date.year == now.year && date.month == now.month && date.day == now.day;
+    const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
+    String two(int value) => value.toString().padLeft(2, '0');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 16, 0, 6),
+      child: Row(
         children: [
           Text(
-            item.course,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall?.copyWith(
+            today ? '今天' : '周${weekdays[date.weekday - 1]}',
+            style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w600,
+              color: today ? theme.colorScheme.primary : null,
             ),
           ),
-          if (item.classroom.isNotEmpty)
-            Text(
-              item.classroom,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+          const SizedBox(width: 8),
+          Text(
+            '${two(date.month)}-${two(date.day)}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.outline,
             ),
+          ),
+          const Spacer(),
+          Text(
+            '$count',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.outline,
+            ),
+          ),
         ],
       ),
     );
+  }
+}
+
+class _EventRow extends StatefulWidget {
+  const _EventRow({required this.event, required this.onCancel});
+
+  final EventOccurrence event;
+  final VoidCallback onCancel;
+
+  @override
+  State<_EventRow> createState() => _EventRowState();
+}
+
+class _EventRowState extends State<_EventRow> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final event = widget.event;
+    final start = DateTime.fromMillisecondsSinceEpoch(event.startsAt * 1000)
+        .toLocal();
+    final end = DateTime.fromMillisecondsSinceEpoch(event.endsAt * 1000)
+        .toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 6),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: _hover
+                ? theme.colorScheme.surfaceContainerLow
+                : theme.colorScheme.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 52,
+                child: Text(
+                  '${two(start.hour)}:${two(start.minute)}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(event.title, style: theme.textTheme.bodyMedium),
+                    Text(
+                      [
+                        '${two(end.hour)}:${two(end.minute)} 结束',
+                        if (event.location != null &&
+                            event.location!.isNotEmpty)
+                          event.location!,
+                        if (event.recurring) '重复',
+                      ].join(' · '),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.outline,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _menu(BuildContext context, Offset position) async {
+    await showAppMenu(context, position, [
+      AppMenuEntry(
+        label: '取消日程',
+        icon: Icons.event_busy_outlined,
+        danger: true,
+        onSelected: widget.onCancel,
+      ),
+    ]);
   }
 }
