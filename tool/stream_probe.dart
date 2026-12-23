@@ -9,10 +9,9 @@ Future<void> main(List<String> args) async {
   final token = File('/tmp/opencode/ru41-api-token.txt')
       .readAsStringSync()
       .trim();
-  final transport = HttpTransport(
-    baseUrl: 'http://192.168.1.223:4141',
-    token: token,
-  );
+  final base =
+      Platform.environment['RU41_PROBE_BASE'] ?? 'http://192.168.1.223:4141';
+  final transport = HttpTransport(baseUrl: base, token: token);
   var count = 0;
   await for (final event in transport.taskStream(taskId)) {
     // ignore: avoid_print

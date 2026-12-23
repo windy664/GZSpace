@@ -819,13 +819,17 @@ class AppController extends ChangeNotifier {
         final text = task.summary?.trim().isNotEmpty == true
             ? task.summary!.trim()
             : turn.text;
-        conversation.turns[index] = ChatTurn(
+        // 保留流式累积的思考与工具：轮询只更新状态/正文，不能把过程抹掉。
+        final next = ChatTurn(
           role: ChatRole.assistant,
           text: text,
           at: turn.at,
           taskId: task.id,
           status: task.status,
         );
+        next.thinking = turn.thinking;
+        next.tools.addAll(turn.tools);
+        conversation.turns[index] = next;
         conversation.updatedAt = DateTime.now().millisecondsSinceEpoch;
         changed = true;
       }
