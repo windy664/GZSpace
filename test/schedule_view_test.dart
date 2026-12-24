@@ -32,12 +32,15 @@ class _Calendar implements Ru41Transport {
   Future<void> dispose() async {}
 }
 
-/// 本周内某个星期几的 [hour]:00。
-DateTime _atWeekday(int weekday, int hour) {
+/// 今天 + [offset] 天的 [hour]:00。
+DateTime _day(int offset, int hour) {
   final now = DateTime.now();
-  final today = DateTime(now.year, now.month, now.day);
-  final monday = today.subtract(Duration(days: today.weekday - 1));
-  return monday.add(Duration(days: weekday - 1, hours: hour));
+  return DateTime(
+    now.year,
+    now.month,
+    now.day,
+    hour,
+  ).add(Duration(days: offset));
 }
 
 Map<String, dynamic> _event(
@@ -59,7 +62,14 @@ Map<String, dynamic> _event(
   };
 }
 
-Future<void> _pump(WidgetTester tester, _Calendar calendar) async {
+Future<void> _pump(
+  WidgetTester tester,
+  _Calendar calendar, {
+  Size size = const Size(1200, 900),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
   final controller = AppController(calendar);
   addTearDown(controller.dispose);
   await tester.pumpWidget(
@@ -69,71 +79,59 @@ Future<void> _pump(WidgetTester tester, _Calendar calendar) async {
 }
 
 void main() {
-  testWidgets('空周只显示空态，不铺空时段；右上角可新建', (tester) async {
-    await _pump(tester, _Calendar(const []));
-
-    expect(find.text('这周没有日程'), findsOneWidget);
-    expect(find.text('07:00'), findsNothing);
-    expect(find.text('08:00'), findsNothing);
-    expect(find.byTooltip('新建日程'), findsOneWidget);
-    // 待办区始终在下方
-    expect(find.text('待办'), findsOneWidget);
-  });
-
-  testWidgets('按天分组、按开始时间排序，只显示开始时间', (tester) async {
+  testWidgets('第一页从昨天开始，时间轴只排日程所在的时刻', (tester) async {
     await _pump(
       tester,
       _Calendar([
-        _event('evt_1', '组会', _atWeekday(3, 14), location: '线上'),
-        _event('evt_2', '数据库系统', _atWeekday(3, 9)),
-        _event('evt_3', '早课', _atWeekday(6, 8)),
+        _event('evt_y', '昨天的复盘', _day(-1, 10)),
+        _event('evt_t1', '数据库系统', _day(0, 9)),
+        _event('evt_t2', '组会', _day(1, 14), location: '线上'),
+        // 超过一页（7 天）的条目不该出现
+        _event('evt_far', '下周的事', _day(9, 9)),
       ]),
     );
 
-    expect(find.text('组会'), findsOneWidget);
+    // 昨天的日程在第一列
+    expect(find.text('昨天的复盘'), findsOneWidget);
     expect(find.text('数据库系统'), findsOneWidget);
-    expect(find.text('早课'), findsOneWidget);
+    expect(find.text('组会'), findsOneWidget);
+    expect(find.text('下周的事'), findsNothing);
 
-    // 同一天按时间：09:00 在 14:00 上面
-    final early = tester.getTopLeft(find.text('数据库系统')).dy;
-    final late = tester.getTopLeft(find.text('组会')).dy;
-    expect(early, lessThan(late));
-
-    // 时间轴只有「日程开始的时刻」：08:00 / 09:00 / 14:00，空档不排
-    expect(find.text('08:00'), findsNWidgets(2));
-    expect(find.text('09:00'), findsNWidgets(2)); // 刻度 + 块内
+    // 时间行只有 09:00 / 10:00 / 14:00（刻度+块内各一次）
+    expect(find.text('10:00'), findsNWidgets(2));
+    expect(find.text('09:00'), findsNWidgets(2));
     expect(find.text('14:00'), findsNWidgets(2));
-    expect(find.text('07:00'), findsNothing);
-    expect(find.text('10:00'), findsNothing);
-    expect(find.text('13:00'), findsNothing);
-    expect(find.text('20:00'), findsNothing);
-    // 结束时间不显示
-    expect(find.textContaining('结束'), findsNothing);
-    // 地点只在详情里，表格块不显示
+    for (final empty in ['07:00', '11:00', '12:00', '13:00', '20:00']) {
+      expect(find.text(empty), findsNothing, reason: '不该出现空档 $empty');
+    }
+
+    // 地点只在详情里
     expect(find.textContaining('线上'), findsNothing);
   });
 
   testWidgets('今天已过去的日程会被 calendar.today 补回来', (tester) async {
-    final morning = DateTime(
-      DateTime.now().year,
-      DateTime.now().month,
-      DateTime.now().day,
-      0,
-      30,
-    );
     await _pump(
       tester,
-      _Calendar(const [], todayItems: [_event('evt_past', '早八', morning)]),
+      _Calendar(const [], todayItems: [_event('evt_past', '早八', _day(0, 1))]),
     );
 
     expect(find.text('早八'), findsOneWidget);
-    expect(find.text('00:30'), findsNWidgets(2));
+    expect(find.text('01:00'), findsNWidgets(2));
+  });
+
+  testWidgets('空页显示空态，不铺空表', (tester) async {
+    await _pump(tester, _Calendar(const []));
+
+    expect(find.text('这几天没有日程'), findsOneWidget);
+    expect(find.text('07:00'), findsNothing);
+    expect(find.byTooltip('新建日程'), findsOneWidget);
+    expect(find.text('待办'), findsOneWidget);
   });
 
   testWidgets('点日程看详情，右键可取消', (tester) async {
     await _pump(
       tester,
-      _Calendar([_event('evt_1', '组会', _atWeekday(3, 9), location: '线上')]),
+      _Calendar([_event('evt_1', '组会', _day(0, 9), location: '线上')]),
     );
 
     await tester.tap(find.text('组会'));
@@ -144,21 +142,44 @@ void main() {
     expect(find.text('关闭'), findsNothing);
   });
 
-  testWidgets('翻到下一周再回到本周', (tester) async {
-    await _pump(tester, _Calendar([_event('evt_1', '组会', _atWeekday(3, 9))]));
+  testWidgets('翻页后今天不在视野，可一键回到今天', (tester) async {
+    await _pump(tester, _Calendar([_event('evt_1', '组会', _day(0, 9))]));
 
     expect(find.text('组会'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.chevron_right));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('组会'), findsNothing);
-    expect(find.text('回到本周'), findsOneWidget);
+    expect(find.text('回到今天'), findsOneWidget);
 
-    await tester.tap(find.text('回到本周'));
+    await tester.tap(find.text('回到今天'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('组会'), findsOneWidget);
   });
 
-  testWidgets('待办：勾选划线、可添加新条目', (tester) async {
+  testWidgets('手机竖屏一页 3 天，不横向溢出', (tester) async {
+    await _pump(
+      tester,
+      _Calendar([
+        _event('evt_y', '昨天的事', _day(-1, 9)),
+        _event('evt_0', '今天的事', _day(0, 9)),
+        _event('evt_1', '明天的事', _day(1, 9)),
+        _event('evt_2', '后天的事', _day(2, 9)),
+      ]),
+      size: const Size(400, 800),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('昨天的事'), findsOneWidget);
+    expect(find.text('今天的事'), findsOneWidget);
+    expect(find.text('明天的事'), findsOneWidget);
+    // 一页 3 天：后天的已经在下一页
+    expect(find.text('后天的事'), findsNothing);
+    // 时间轴同样只出现日程时刻
+    expect(find.text('09:00'), findsWidgets);
+    expect(find.text('10:00'), findsNothing);
+  });
+
+  testWidgets('待办：勾选计数、可添加新条目', (tester) async {
     await _pump(tester, _Calendar(const []));
 
     expect(find.text('1 / 4'), findsOneWidget);

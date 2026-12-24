@@ -27,13 +27,18 @@ class _ScheduleViewState extends State<ScheduleView> {
   String? _notice;
   bool _loading = false;
 
-  /// 当前展示的那一周的周一（本地 00:00）。
-  late DateTime _weekStart = _mondayOf(DateTime.now());
+  /// 第一页从「昨天」开始（本地 00:00）：先看到刚过去的，再往未来翻。
+  late DateTime _pageStart = _dayOf(
+    DateTime.now().subtract(const Duration(days: 1)),
+  );
 
-  static DateTime _mondayOf(DateTime date) {
-    final day = DateTime(date.year, date.month, date.day);
-    return day.subtract(Duration(days: day.weekday - 1));
-  }
+  /// 当前这一页显示几天：宽屏 7 天，平板 5 天，手机竖屏 3 天。
+  int _pageSize = 7;
+
+  static DateTime _dayOf(DateTime date) =>
+      DateTime(date.year, date.month, date.day);
+
+  int _pageSizeFor(double width) => width >= 700 ? 7 : (width >= 520 ? 5 : 3);
 
   @override
   void initState() {
@@ -90,25 +95,27 @@ class _ScheduleViewState extends State<ScheduleView> {
   String _describe(TransportException error) =>
       error.code == 'network' ? '网络超时或连接中断' : error.code;
 
-  List<DateTime> get _days => [
-    for (var index = 0; index < 7; index++)
-      _weekStart.add(Duration(days: index)),
+  List<DateTime> _daysOf(int size) => [
+    for (var index = 0; index < size; index++)
+      _pageStart.add(Duration(days: index)),
   ];
 
-  bool _inWeek(EventOccurrence event) {
+  bool _inPage(EventOccurrence event) => _inPageOf(event, _pageSize);
+
+  bool _inPageOf(EventOccurrence event, int size) {
     final start = DateTime.fromMillisecondsSinceEpoch(event.startsAt * 1000)
         .toLocal();
-    return !start.isBefore(_weekStart) &&
-        start.isBefore(_weekStart.add(const Duration(days: 7)));
+    return !start.isBefore(_pageStart) &&
+        start.isBefore(_pageStart.add(Duration(days: size)));
   }
 
-  /// 当前周的条目按天分桶，每天内按开始时间排序。
-  Map<DateTime, List<EventOccurrence>> _byDay() {
+  /// 当前这一页的条目按天分桶，每天内按开始时间排序。
+  Map<DateTime, List<EventOccurrence>> _byDay(int size) {
     final map = <DateTime, List<EventOccurrence>>{
-      for (final day in _days) day: [],
+      for (final day in _daysOf(size)) day: [],
     };
     for (final event in _events) {
-      if (!_inWeek(event)) continue;
+      if (!_inPageOf(event, size)) continue;
       final start = DateTime.fromMillisecondsSinceEpoch(event.startsAt * 1000)
           .toLocal();
       final key = DateTime(start.year, start.month, start.day);
@@ -124,7 +131,7 @@ class _ScheduleViewState extends State<ScheduleView> {
   /// 没有日程的时间不出现在轴上，不做连续小时。
   List<int> _timeRows() {
     final rows = <int>{};
-    for (final event in _events.where(_inWeek)) {
+    for (final event in _events.where(_inPage)) {
       final start = DateTime.fromMillisecondsSinceEpoch(event.startsAt * 1000)
           .toLocal();
       rows.add(start.hour * 60 + start.minute);
@@ -133,9 +140,23 @@ class _ScheduleViewState extends State<ScheduleView> {
     return list;
   }
 
-  void _shiftWeek(int delta) {
+  /// 翻页：每次移动一整页（7/5/3 天）。
+  void _shiftPage(int delta) {
     setState(() {
-      _weekStart = _weekStart.add(Duration(days: 7 * delta));
+      _pageStart = _pageStart.add(Duration(days: _pageSize * delta));
+    });
+  }
+
+  bool get _todayVisible {
+    final today = _dayOf(DateTime.now());
+    return !today.isBefore(_pageStart) &&
+        today.isBefore(_pageStart.add(Duration(days: _pageSize)));
+  }
+
+  /// 回到「昨天开头」的那一页。
+  void _backToToday() {
+    setState(() {
+      _pageStart = _dayOf(DateTime.now().subtract(const Duration(days: 1)));
     });
   }
 
@@ -174,7 +195,9 @@ class _ScheduleViewState extends State<ScheduleView> {
     if (transport == null) return;
     final draft = await showDialog<_EventDraft>(
       context: context,
-      builder: (context) => _CreateDialog(initialDate: _weekStart),
+      builder: (context) => _CreateDialog(
+        initialDate: _todayVisible ? _dayOf(DateTime.now()) : _pageStart,
+      ),
     );
     if (draft == null || !mounted) return;
 
@@ -278,9 +301,8 @@ class _ScheduleViewState extends State<ScheduleView> {
   }
 
   Widget _weekBar(ThemeData theme) {
-    final days = _days;
-    final last = days.last;
-    final thisWeek = _weekStart == _mondayOf(DateTime.now());
+    final last = _pageStart.add(Duration(days: _pageSize - 1));
+    final sameMonth = _pageStart.month == last.month;
 
     return Container(
       height: 46,
@@ -295,14 +317,16 @@ class _ScheduleViewState extends State<ScheduleView> {
         children: [
           _BarButton(
             icon: Icons.chevron_left,
-            tooltip: '上一周',
-            onTap: () => _shiftWeek(-1),
+            tooltip: '上一页',
+            onTap: () => _shiftPage(-1),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
             child: Text(
-              '${days.first.month} 月 ${days.first.day} 日 – '
-              '${last.month} 月 ${last.day} 日',
+              sameMonth
+                  ? '${_pageStart.month} 月 ${_pageStart.day} – ${last.day} 日'
+                  : '${_pageStart.month} 月 ${_pageStart.day} 日 – '
+                        '${last.month} 月 ${last.day} 日',
               style: theme.textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
@@ -310,18 +334,14 @@ class _ScheduleViewState extends State<ScheduleView> {
           ),
           _BarButton(
             icon: Icons.chevron_right,
-            tooltip: '下一周',
-            onTap: () => _shiftWeek(1),
+            tooltip: '下一页',
+            onTap: () => _shiftPage(1),
           ),
-          if (!thisWeek)
-            TextButton(
-              onPressed: () =>
-                  setState(() => _weekStart = _mondayOf(DateTime.now())),
-              child: const Text('回到本周'),
-            ),
+          if (!_todayVisible)
+            TextButton(onPressed: _backToToday, child: const Text('回到今天')),
           const Spacer(),
           Text(
-            '${_events.where(_inWeek).length} 项',
+            '${_events.where(_inPage).length} 项',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.outline,
             ),
@@ -340,9 +360,11 @@ class _ScheduleViewState extends State<ScheduleView> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final byDay = _byDay();
+    _pageSize = _pageSizeFor(MediaQuery.sizeOf(context).width);
+    final byDay = _byDay(_pageSize);
     final rows = _timeRows();
     final hasEvents = rows.isNotEmpty;
+    final days = _daysOf(_pageSize);
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
@@ -381,14 +403,17 @@ class _ScheduleViewState extends State<ScheduleView> {
                 padding: const EdgeInsets.only(bottom: 40),
                 children: [
                   if (!hasEvents)
-                    _EmptyHint(weekStart: _weekStart)
+                    _EmptyHint(weekStart: _pageStart)
                   else
                     _WeekTable(
-                      weekStart: _weekStart,
+                      key: ValueKey(_pageStart),
+                      days: days,
                       byDay: byDay,
                       rows: rows,
                       onDetails: _details,
                       onCancel: _cancel,
+                      onPrev: () => _shiftPage(-1),
+                      onNext: () => _shiftPage(1),
                     ),
                   const SizedBox(height: 24),
                   const Padding(
@@ -415,68 +440,32 @@ const double _headerHeight = 50;
 
 class _WeekTable extends StatefulWidget {
   const _WeekTable({
-    required this.weekStart,
+    super.key,
+    required this.days,
     required this.byDay,
     required this.rows,
     required this.onDetails,
     required this.onCancel,
+    required this.onPrev,
+    required this.onNext,
   });
 
-  final DateTime weekStart;
+  /// 这一页要显示的日期（从昨天开始，宽度决定 7/5/3 天）。
+  final List<DateTime> days;
   final Map<DateTime, List<EventOccurrence>> byDay;
 
-  /// 时间轴：本周所有日程开始时间去重排序（分钟）。空档不出现。
+  /// 时间轴：本页所有日程开始时间去重排序（分钟）。空档不出现。
   final List<int> rows;
   final void Function(EventOccurrence) onDetails;
   final void Function(EventOccurrence) onCancel;
+  final VoidCallback onPrev;
+  final VoidCallback onNext;
 
   @override
   State<_WeekTable> createState() => _WeekTableState();
 }
 
 class _WeekTableState extends State<_WeekTable> {
-  final _hScroll = ScrollController();
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToToday());
-  }
-
-  @override
-  void didUpdateWidget(covariant _WeekTable oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.weekStart != widget.weekStart) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToToday());
-    }
-  }
-
-  @override
-  void dispose() {
-    _hScroll.dispose();
-    super.dispose();
-  }
-
-  void _scrollToToday() {
-    if (!mounted || !_hScroll.hasClients) return;
-    final now = DateTime.now();
-    final days = [
-      for (var index = 0; index < 7; index++)
-        widget.weekStart.add(Duration(days: index)),
-    ];
-    final today = DateTime(now.year, now.month, now.day);
-    final index = days.indexWhere((day) => day == today);
-    if (index < 0) return;
-    final viewport = _hScroll.position.viewportDimension;
-    final dayWidth = viewport > 0
-        ? ((viewport - _gutter) / 7).clamp(112.0, 240.0)
-        : 132.0;
-    final target = index * dayWidth - 100;
-    _hScroll.jumpTo(
-      target.clamp(0, _hScroll.position.maxScrollExtent).toDouble(),
-    );
-  }
-
   String _label(int minutes) =>
       '${(minutes ~/ 60).toString().padLeft(2, '0')}:'
       '${(minutes % 60).toString().padLeft(2, '0')}';
@@ -485,11 +474,8 @@ class _WeekTableState extends State<_WeekTable> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final rows = widget.rows;
+    final days = widget.days;
     final gridHeight = rows.length * _rowHeight + 1;
-    final days = [
-      for (var index = 0; index < 7; index++)
-        widget.weekStart.add(Duration(days: index)),
-    ];
     final now = DateTime.now();
     final todayKey = DateTime(now.year, now.month, now.day);
     final dayNames = ['一', '二', '三', '四', '五', '六', '日'];
@@ -497,141 +483,151 @@ class _WeekTableState extends State<_WeekTable> {
       for (var index = 0; index < rows.length; index++) rows[index]: index,
     };
 
-    return SizedBox(
-      height: _headerHeight + 1 + gridHeight,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final dayWidth = ((constraints.maxWidth - _gutter) / 7).clamp(
-            112.0,
-            240.0,
-          );
-          final contentWidth = _gutter + dayWidth * 7;
+    return GestureDetector(
+      // 手机上左右滑 = 翻页；桌面用上面的箭头。
+      onHorizontalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        if (velocity < -180) {
+          widget.onNext();
+        } else if (velocity > 180) {
+          widget.onPrev();
+        }
+      },
+      child: SizedBox(
+        height: _headerHeight + 1 + gridHeight,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final dayWidth = (constraints.maxWidth - _gutter) / days.length;
 
-          return Scrollbar(
-            controller: _hScroll,
-            child: SingleChildScrollView(
-              controller: _hScroll,
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                width: contentWidth,
-                height: _headerHeight + 1 + gridHeight,
-                child: Column(
-                  children: [
-                    SizedBox(
-                      height: _headerHeight,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const SizedBox(width: _gutter),
-                          for (var index = 0; index < 7; index++)
-                            _DayHeaderCell(
-                              width: dayWidth,
-                              name: dayNames[index],
-                              date: days[index],
-                              today: days[index] == todayKey,
-                            ),
-                        ],
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 表头 + 网格（同一列宽，滚动时不会错位）
+                Expanded(
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        height: _headerHeight,
+                        child: Row(
+                          children: [
+                            const SizedBox(width: _gutter),
+                            for (var index = 0; index < days.length; index++)
+                              _DayHeaderCell(
+                                width: dayWidth,
+                                name: dayNames[days[index].weekday - 1],
+                                date: days[index],
+                                today: days[index] == todayKey,
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                    Divider(height: 1, color: theme.colorScheme.outlineVariant),
-                    SizedBox(
-                      height: gridHeight,
-                      child: Stack(
-                        children: [
-                          // 时间刻度：只有日程真正开始的时刻
-                          for (var index = 0; index < rows.length; index++) ...[
+                      Divider(
+                        height: 1,
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                      SizedBox(
+                        height: gridHeight,
+                        child: Stack(
+                          children: [
+                            // 时间刻度：只有日程真正开始的时刻
+                            for (
+                              var index = 0;
+                              index < rows.length;
+                              index++
+                            ) ...[
+                              Positioned(
+                                left: _gutter,
+                                right: 0,
+                                top: index * _rowHeight,
+                                height: 1,
+                                child: ColoredBox(
+                                  color: theme.colorScheme.outlineVariant
+                                      .withValues(alpha: 0.7),
+                                ),
+                              ),
+                              Positioned(
+                                left: 4,
+                                width: _gutter - 12,
+                                top: index * _rowHeight + 3,
+                                child: Text(
+                                  _label(rows[index]),
+                                  textAlign: TextAlign.right,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.outline,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                             Positioned(
                               left: _gutter,
                               right: 0,
-                              top: index * _rowHeight,
+                              top: rows.length * _rowHeight,
                               height: 1,
                               child: ColoredBox(
-                                color: theme.colorScheme.outlineVariant
-                                    .withValues(alpha: 0.7),
+                                color: theme.colorScheme.outlineVariant,
                               ),
                             ),
-                            Positioned(
-                              left: 4,
-                              width: _gutter - 12,
-                              top: index * _rowHeight + 3,
-                              child: Text(
-                                _label(rows[index]),
-                                textAlign: TextAlign.right,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.outline,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                          // 底部分隔线
-                          Positioned(
-                            left: _gutter,
-                            right: 0,
-                            top: rows.length * _rowHeight,
-                            height: 1,
-                            child: ColoredBox(
-                              color: theme.colorScheme.outlineVariant,
-                            ),
-                          ),
-                          // 今天底色 + 列分隔线
-                          for (var index = 0; index < 7; index++)
-                            Positioned(
-                              left: _gutter + index * dayWidth,
-                              top: 0,
-                              width: dayWidth,
-                              height: gridHeight,
-                              child: IgnorePointer(
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: days[index] == todayKey
-                                        ? theme.colorScheme.primary.withValues(
-                                            alpha: 0.035,
-                                          )
-                                        : null,
-                                    border: Border(
-                                      left: BorderSide(
-                                        color: theme.colorScheme.outlineVariant
-                                            .withValues(alpha: 0.6),
+                            // 今天底色 + 列分隔线
+                            for (var index = 0; index < days.length; index++)
+                              Positioned(
+                                left: _gutter + index * dayWidth,
+                                top: 0,
+                                width: dayWidth,
+                                height: gridHeight,
+                                child: IgnorePointer(
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: days[index] == todayKey
+                                          ? theme.colorScheme.primary
+                                                .withValues(alpha: 0.035)
+                                          : null,
+                                      border: Border(
+                                        left: BorderSide(
+                                          color: theme
+                                              .colorScheme
+                                              .outlineVariant
+                                              .withValues(alpha: 0.6),
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                          // 日程块：落在它开始时间对应的那一行
-                          for (var index = 0; index < 7; index++)
-                            for (final slot in _layout(
-                              widget.byDay[days[index]] ?? const [],
-                              rowIndex,
-                            ))
-                              Positioned(
-                                left:
-                                    _gutter +
-                                    index * dayWidth +
-                                    3 +
-                                    slot.left * (dayWidth - 8),
-                                top: slot.top,
-                                width: slot.width * (dayWidth - 8),
-                                height: slot.height,
-                                child: _GridEvent(
-                                  event: slot.event,
-                                  colorIndex: slot.lane,
-                                  onTap: () => widget.onDetails(slot.event),
-                                  onCancel: () => widget.onCancel(slot.event),
+                            // 日程块：落在它开始时间对应的那一行
+                            for (var index = 0; index < days.length; index++)
+                              for (final slot in _layout(
+                                widget.byDay[days[index]] ?? const [],
+                                rowIndex,
+                              ))
+                                Positioned(
+                                  left:
+                                      _gutter +
+                                      index * dayWidth +
+                                      3 +
+                                      slot.left * (dayWidth - 8),
+                                  top: slot.top,
+                                  width: slot.width * (dayWidth - 8),
+                                  height: slot.height,
+                                  child: _GridEvent(
+                                    event: slot.event,
+                                    colorIndex: slot.lane,
+                                    onTap: () => widget.onDetails(slot.event),
+                                    onCancel: () => widget.onCancel(slot.event),
+                                  ),
                                 ),
-                              ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ),
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -897,7 +893,7 @@ class _EmptyHint extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            '这周没有日程',
+            '这几天没有日程',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
