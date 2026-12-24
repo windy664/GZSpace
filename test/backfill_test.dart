@@ -38,6 +38,7 @@ class _Replay implements Ru41Transport {
         type: 'run.tool',
         data: {'task_id': 9, 'tool': 'read', 'phase': 'end'},
       ),
+      TransportEvent(type: 'run.delta', data: {'task_id': 9, 'text': '重复片段'}),
     ]);
   }
 
@@ -72,6 +73,7 @@ void main() {
     expect(transport.requested, contains(9));
     final turn = app.chat.single;
     expect(turn.thinking, '历史思考');
+    expect(turn.text, '旧结果', reason: '终态回放不应把正文再追加一遍');
     expect(turn.tools.single.name, 'read');
   });
 }

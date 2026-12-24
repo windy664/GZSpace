@@ -1101,6 +1101,8 @@ class AppController extends ChangeNotifier {
         switch (event.type) {
           case 'run.delta':
           case 'agent.delta':
+            // 终态回合已经有完整摘要（回放时也会推 delta），再追加会重复。
+            if (turn.status?.isTerminal ?? false) return;
             final text = data['text'] as String? ?? '';
             if (text.isEmpty) return;
             turn.text += text;
