@@ -924,6 +924,9 @@ class _DemoTodo {
 
   final String title;
   bool done;
+
+  /// 完成序号：越大越新，用来把刚完成的排到已完成区最上面。
+  int? stamp;
 }
 
 class _TodoCardState extends State<_TodoCard> {
@@ -935,6 +938,22 @@ class _TodoCardState extends State<_TodoCard> {
   ];
   final _input = TextEditingController();
   final _focus = FocusNode();
+  int _stamp = 0;
+
+  /// 未完成的在上（保持添加顺序），已完成的在下（最新完成的在最上面）。
+  List<_DemoTodo> get _ordered {
+    final open = _items.where((item) => !item.done).toList();
+    final done = _items.where((item) => item.done).toList()
+      ..sort((a, b) => (b.stamp ?? 0).compareTo(a.stamp ?? 0));
+    return [...open, ...done];
+  }
+
+  void _toggle(_DemoTodo item) {
+    setState(() {
+      item.done = !item.done;
+      item.stamp = item.done ? ++_stamp : null;
+    });
+  }
 
   @override
   void dispose() {
@@ -1009,12 +1028,28 @@ class _TodoCardState extends State<_TodoCard> {
               ],
             ),
           ),
-          for (final item in _items)
-            _TodoRow(
-              key: ValueKey(item.title),
-              item: item,
-              onToggle: () => setState(() => item.done = !item.done),
+          // 固定行高 + AnimatedPositioned：勾选后整行平滑滑到已完成区。
+          SizedBox(
+            height: _ordered.length * _todoRowHeight,
+            child: Stack(
+              children: [
+                for (var index = 0; index < _ordered.length; index++)
+                  AnimatedPositioned(
+                    key: ValueKey(_ordered[index].title),
+                    duration: const Duration(milliseconds: 420),
+                    curve: Curves.easeOutCubic,
+                    top: index * _todoRowHeight,
+                    left: 0,
+                    right: 0,
+                    height: _todoRowHeight,
+                    child: _TodoRow(
+                      item: _ordered[index],
+                      onToggle: () => _toggle(_ordered[index]),
+                    ),
+                  ),
+              ],
             ),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
             child: Row(
@@ -1047,7 +1082,7 @@ class _TodoCardState extends State<_TodoCard> {
 }
 
 class _TodoRow extends StatefulWidget {
-  const _TodoRow({super.key, required this.item, required this.onToggle});
+  const _TodoRow({required this.item, required this.onToggle});
 
   final _DemoTodo item;
   final VoidCallback onToggle;
@@ -1056,13 +1091,49 @@ class _TodoRow extends StatefulWidget {
   State<_TodoRow> createState() => _TodoRowState();
 }
 
-class _TodoRowState extends State<_TodoRow> {
+const double _todoRowHeight = 38;
+
+class _TodoRowState extends State<_TodoRow>
+    with SingleTickerProviderStateMixin {
   bool _hover = false;
+  bool _crumbling = false;
+
+  late final AnimationController _crumble =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 520),
+      )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() => _crumbling = false);
+        }
+      });
+
+  @override
+  void didUpdateWidget(covariant _TodoRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 只在「勾上」的瞬间碎一次；取消勾选不播。
+    if (!oldWidget.item.done && widget.item.done) {
+      setState(() => _crumbling = true);
+      _crumble.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _crumble.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final done = widget.item.done;
+    final style = theme.textTheme.bodyMedium!.copyWith(
+      color: done ? theme.colorScheme.outline : theme.colorScheme.onSurface,
+      decoration: done ? TextDecoration.lineThrough : TextDecoration.none,
+      decorationColor: theme.colorScheme.outline,
+    );
+
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -1073,7 +1144,7 @@ class _TodoRowState extends State<_TodoRow> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
             color: _hover
                 ? theme.colorScheme.surfaceContainer
@@ -1085,18 +1156,25 @@ class _TodoRowState extends State<_TodoRow> {
               _Check(checked: done, onTap: widget.onToggle),
               const SizedBox(width: 10),
               Expanded(
-                child: AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 160),
-                  style: theme.textTheme.bodyMedium!.copyWith(
-                    color: done
-                        ? theme.colorScheme.outline
-                        : theme.colorScheme.onSurface,
-                    decoration: done
-                        ? TextDecoration.lineThrough
-                        : TextDecoration.none,
-                    decorationColor: theme.colorScheme.outline,
-                  ),
-                  child: Text(widget.item.title),
+                child: Stack(
+                  children: [
+                    AnimatedDefaultTextStyle(
+                      duration: const Duration(milliseconds: 180),
+                      style: style,
+                      child: Text(widget.item.title),
+                    ),
+                    // 碎纸效果：把文字切成几条，向下掉落 + 旋转 + 淡出（TG 同款手感）
+                    if (_crumbling)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: _CrumbleText(
+                            text: widget.item.title,
+                            style: theme.textTheme.bodyMedium!,
+                            progress: _crumble,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
@@ -1105,6 +1183,72 @@ class _TodoRowState extends State<_TodoRow> {
       ),
     );
   }
+}
+
+/// 把一段文字切成 [bands] 条，随 [progress] 逐条下落、旋转、淡出。
+class _CrumbleText extends StatelessWidget {
+  const _CrumbleText({
+    required this.text,
+    required this.style,
+    required this.progress,
+  });
+
+  final String text;
+  final TextStyle style;
+  final Animation<double> progress;
+
+  static const int _bands = 7;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: progress,
+      builder: (context, child) {
+        final t = Curves.easeInCubic.transform(progress.value);
+        return Stack(
+          clipBehavior: Clip.hardEdge,
+          children: [
+            for (var band = 0; band < _bands; band++)
+              Opacity(
+                opacity: (1 - t * 1.15).clamp(0.0, 1.0),
+                child: Transform.translate(
+                  offset: Offset(
+                    (band.isEven ? 1 : -1) * (8 + band * 2) * t,
+                    (10 + band * 6) * t,
+                  ),
+                  child: Transform.rotate(
+                    angle: (band.isEven ? 1 : -1) * 0.08 * (band + 1) * t,
+                    child: ClipRect(
+                      clipper: _BandClipper(band, _bands),
+                      child: Text(text, style: style),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _BandClipper extends CustomClipper<Rect> {
+  const _BandClipper(this.band, this.bands);
+
+  final int band;
+  final int bands;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTWH(
+    0,
+    size.height * band / bands,
+    size.width,
+    size.height / bands + 1,
+  );
+
+  @override
+  bool shouldReclip(covariant _BandClipper oldClipper) =>
+      oldClipper.band != band || oldClipper.bands != bands;
 }
 
 /// 圆形复选框：勾选时填色 + 打勾缩放。

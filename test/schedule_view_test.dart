@@ -179,6 +179,38 @@ void main() {
     expect(find.text('10:00'), findsNothing);
   });
 
+  testWidgets('待办勾选后划线并滑到已完成区最上面', (tester) async {
+    await _pump(tester, _Calendar(const []));
+
+    await tester.ensureVisible(find.text('读完《操作系统概念》第 6–8 章'));
+    await tester.pump(const Duration(milliseconds: 200));
+    final before = tester.getTopLeft(find.text('读完《操作系统概念》第 6–8 章')).dy;
+    final other = tester.getTopLeft(find.text('把 GZSpace 的知识库接上后端')).dy;
+    expect(before, lessThan(other));
+
+    await tester.tap(find.text('读完《操作系统概念》第 6–8 章'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+
+    // 滑到已完成区（在所有未完成条目之下）
+    final moved = tester.getTopLeft(find.text('读完《操作系统概念》第 6–8 章')).dy;
+    final stillOpen = tester.getTopLeft(find.text('每周跑三次 5 公里')).dy;
+    expect(moved, greaterThan(stillOpen));
+
+    // 划线
+    final styles = tester.widgetList<AnimatedDefaultTextStyle>(
+      find.ancestor(
+        of: find.text('读完《操作系统概念》第 6–8 章'),
+        matching: find.byType(AnimatedDefaultTextStyle),
+      ),
+    );
+    expect(
+      styles.any((w) => w.style.decoration == TextDecoration.lineThrough),
+      isTrue,
+      reason: '勾选后应有删除线',
+    );
+  });
+
   testWidgets('待办：勾选计数、可添加新条目', (tester) async {
     await _pump(tester, _Calendar(const []));
 
