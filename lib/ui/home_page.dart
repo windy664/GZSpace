@@ -5,7 +5,7 @@ import '../core/app_controller.dart';
 import 'chat_view.dart';
 import 'conversation_list.dart';
 import 'icon_rail.dart';
-import 'logs_view.dart';
+import 'knowledge/knowledge_page.dart';
 import 'schedule_view.dart';
 import 'social/social_chat_page.dart';
 
@@ -33,7 +33,7 @@ class _HomePageState extends State<HomePage> {
           ChatView(controller: controller),
           const SocialChatPage(),
           ScheduleView(controller: controller),
-          LogsView(controller: controller),
+          const KnowledgePage(),
         ];
 
         final body = LayoutBuilder(
@@ -89,9 +89,9 @@ class _HomePageState extends State<HomePage> {
                     label: '日程',
                   ),
                   const NavigationDestination(
-                    icon: Icon(Icons.receipt_long_outlined),
-                    selectedIcon: Icon(Icons.receipt_long),
-                    label: '日志',
+                    icon: Icon(Icons.menu_book_outlined),
+                    selectedIcon: Icon(Icons.menu_book),
+                    label: '知识',
                   ),
                 ],
               ),
