@@ -109,6 +109,35 @@ class _HomePageState extends State<HomePage> {
                 controller.refreshAll,
             const SingleActivator(LogicalKeyboardKey.keyR, meta: true):
                 controller.refreshAll,
+            // Ctrl/Cmd+1..4 切换页面（和浏览器一致）。
+            const SingleActivator(
+              LogicalKeyboardKey.digit1,
+              control: true,
+            ): () =>
+                setState(() => _index = 0),
+            const SingleActivator(
+              LogicalKeyboardKey.digit2,
+              control: true,
+            ): () =>
+                setState(() => _index = 1),
+            const SingleActivator(
+              LogicalKeyboardKey.digit3,
+              control: true,
+            ): () =>
+                setState(() => _index = 2),
+            const SingleActivator(
+              LogicalKeyboardKey.digit4,
+              control: true,
+            ): () =>
+                setState(() => _index = 3),
+            const SingleActivator(LogicalKeyboardKey.digit1, meta: true): () =>
+                setState(() => _index = 0),
+            const SingleActivator(LogicalKeyboardKey.digit2, meta: true): () =>
+                setState(() => _index = 1),
+            const SingleActivator(LogicalKeyboardKey.digit3, meta: true): () =>
+                setState(() => _index = 2),
+            const SingleActivator(LogicalKeyboardKey.digit4, meta: true): () =>
+                setState(() => _index = 3),
           },
           child: Focus(autofocus: true, child: body),
         );
