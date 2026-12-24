@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_controller.dart';
+import 'affairs/affairs_page.dart';
 import 'chat_view.dart';
 import 'conversation_list.dart';
 import 'icon_rail.dart';
@@ -33,6 +34,7 @@ class _HomePageState extends State<HomePage> {
           ChatView(controller: controller),
           const SocialChatPage(),
           ScheduleView(controller: controller),
+          AffairsPage(controller: controller),
           const KnowledgePage(),
         ];
 
@@ -89,6 +91,11 @@ class _HomePageState extends State<HomePage> {
                     label: '日程',
                   ),
                   const NavigationDestination(
+                    icon: Icon(Icons.grid_view_outlined),
+                    selectedIcon: Icon(Icons.grid_view_rounded),
+                    label: '办事',
+                  ),
+                  const NavigationDestination(
                     icon: Icon(Icons.menu_book_outlined),
                     selectedIcon: Icon(Icons.menu_book),
                     label: '知识',
@@ -109,7 +116,7 @@ class _HomePageState extends State<HomePage> {
                 controller.refreshAll,
             const SingleActivator(LogicalKeyboardKey.keyR, meta: true):
                 controller.refreshAll,
-            // Ctrl/Cmd+1..4 切换页面（和浏览器一致）。
+            // Ctrl/Cmd+1..5 切换页面（和浏览器一致）。
             const SingleActivator(
               LogicalKeyboardKey.digit1,
               control: true,
@@ -130,6 +137,11 @@ class _HomePageState extends State<HomePage> {
               control: true,
             ): () =>
                 setState(() => _index = 3),
+            const SingleActivator(
+              LogicalKeyboardKey.digit5,
+              control: true,
+            ): () =>
+                setState(() => _index = 4),
             const SingleActivator(LogicalKeyboardKey.digit1, meta: true): () =>
                 setState(() => _index = 0),
             const SingleActivator(LogicalKeyboardKey.digit2, meta: true): () =>
@@ -138,6 +150,8 @@ class _HomePageState extends State<HomePage> {
                 setState(() => _index = 2),
             const SingleActivator(LogicalKeyboardKey.digit4, meta: true): () =>
                 setState(() => _index = 3),
+            const SingleActivator(LogicalKeyboardKey.digit5, meta: true): () =>
+                setState(() => _index = 4),
           },
           child: Focus(autofocus: true, child: body),
         );

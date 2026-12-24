@@ -1,0 +1,128 @@
+# 办事卡片（ehall 事务中心）接入提案
+
+> 目标：侧栏「办事」页把 ehall 的 **办事大厅 / 应用中心 / 学工事务** 变成原生卡片，
+> 不再嵌整站网页。2026-12-25 用 Ru41 的 CAS 会话实际登录抓取确认。
+
+## 1. 已确认的事实（实测）
+
+- ehall 是 React SPA：`https://ehall.gzus.edu.cn/#/affairs/copyAllAffairs?id=bsdt`
+- 未登录访问任意 `/api/**` → 302 到根；登录走：
+  `GET /auth?service=…` → 302 `https://cas.gzus.edu.cn/lyuapServer/login?service=https://ehall.gzus.edu.cn/shiro-cas`
+- 用 Ru41 已有的 CAS TGT 换 ST（`POST /v1/tickets/{TGT}`，service 固定为 `…/shiro-cas`），
+  再 `GET /shiro-cas?ticket=ST` 即种下 `Authorization`（JWT，sub=学号，aud=pc）与 `customsid`。
+- 之后带 Cookie 调只读接口全部可用。
+
+### 三个入口其实就是三个「页签」
+
+`GET /api/global/templateType/myPage` 返回用户自己的页签：
+
+| id | 名称 | 页面 | 分类（sort） |
+|---|---|---|---|
+| home | 我的主页 | `/index` | — |
+| bsdt | 办事大厅 | `/affairs/copyAllAffairs?id=bsdt` | 一网通办类 / 流程统计 / 学生请假申请 / 学生课室申请 |
+| yyzx | 应用中心 | `…?id=yyzx` | 业务应用类 |
+| xgsw | 学工事务 | `…?id=xgsw` | 学工管理 |
+| 11 | 安全中心 | `https://cas.gzus.edu.cn/aqzx/` | — |
+
+### 卡片列表接口
+
+`GET /api/affair/uis/affairs?pageNum=1&pageSize=100` → 68 张卡片（一次够用），
+每张卡片关键字段：
+
+```json
+{
+  "id": "a0c4de2c-…",
+  "name": "智慧树AI教学中心",
+  "departmentName": "教务处",
+  "types": [{"id": "e2f8897b-…", "name": "业务应用类", "affairId": "a0c4de2c-…"}],
+  "url": "https://zhsoc.zhihuishu.com/",
+  "phoneUrl": "https://zhsoc.zhihuishu.com/",
+  "processId": null,
+  "jumpType": "1",
+  "isOffline": 0,
+  "heatTotal": 98,
+  "isCollect": 0,
+  "logo": "7d047084-…",
+  "buttonName": "办理",
+  "appStatus": 1
+}
+```
+
+实测分布：
+
+| 分类 | 张数 | 形态 |
+|---|---|---|
+| 办事大厅（一网通办类等） | 46+ | **表单**：`processId` 非空，URL 形如 `/bpm/r?wf_num=…&processId=…` |
+| 应用中心（业务应用类） | 12 | **跳转链接**：第三方系统，自带 SSO 入口 |
+| 学工事务（学工管理） | 6 | **跳转链接**：sm/n2c/ehall 子站 |
+
+`jumpType` 目前全是 `1`，不能用来区分形态；**用 `processId` 是否为空** 判断更可靠。
+最终以 `types[].id` 对应 `myPage.sort[].id` 归入页签；无 `types` 的卡片丢弃或归「其他」。
+
+## 2. 建议的后端接口（前端只读 JSON）
+
+```
+GET  /api/v1/affairs/tabs
+→ [{ "id": "bsdt", "name": "办事大厅", "categories": [{"id":"…","name":"一网通办类"}] }, …]
+
+GET  /api/v1/affairs?tab=bsdt&page=1&size=100&q=政审
+→ {
+    "total": 46,
+    "items": [{
+      "id": "二级学院代申请政审",
+      "name": "二级学院代申请政审",
+      "department": "学生处(党委学生工作部)",
+      "category_id": "ed3a7e2e-…",
+      "category": "一网通办类",
+      "kind": "form" | "link",
+      "url": "https://ehall.gzus.edu.cn/bpm/r?wf_num=…&processId=…",
+      "logo_url": "…",          // 可选，后端代理取图
+      "heat": 98,
+      "collected": false
+    }]
+  }
+```
+
+- 服务端做 CAS 登录 + 拉列表 + 归一化，前端不解析 HTML。
+- 缓存 10–30 分钟；`myPage` 页签与 68 张卡片很小（~67KB），一次拉全量内存即可。
+- 登录失效时后端自动重登（复用 `CasClient` 三级兜底），前端无感。
+
+## 3. 点开卡片：传导链怎么处理
+
+关键点：**表单和大多数链接都不是「一个裸 URL」**，它们背后是各自的 SSO 服务：
+
+| 目标 | 入口 URL | 需要的 service |
+|---|---|---|
+| ehall 表单 | `/bpm/r?wf_num=…&processId=…` | 复用 ehall 会话（`Authorization` JWT） |
+| 教务 | `https://jwxt.gzus.edu.cn/sso/lyiotlogin` | `{jwxt}/sso/lyiotlogin` |
+| 第二课堂 | `https://n2ca.gzus.edu.cn/gzuslogin` | 对应子站 service |
+| 图书馆 | `https://unified-auth.chaoxing.com/…/cas/gzus/ind…` | 超星侧 service |
+| 校外无 SSO | `https://zhsoc.zhihuishu.com/` | 直接打开 |
+
+所以**「打开」这件事也应由后端生成入口**，前端只负责在 WebView 里跟着跳：
+
+```
+POST /api/v1/affairs/{id}/launch
+→ { "url": "https://ehall.gzus.edu.cn/shiro-cas?ticket=ST-…", "target": "https://ehall.gzus.edu.cn/bpm/r?…", "expires_at": 1798… }
+```
+
+- 后端按目标域名选 CAS service、换一次性 ST，拼成启动 URL；
+- 前端 WebView 先加载 `url`（种下会话），再跳到 `target`；
+- ST 一次性、几分钟过期，比把 Cookie/JWT 交给前端安全；
+- 校外纯链接直接返回原 URL，`kind=link`。
+
+前端只做两件事：**卡片渲染 / 搜索分类**，以及**用 WebView 打开后端给的 launch URL**。
+Linux 没有官方 WebView，可先「复制链接到浏览器」降级。
+
+## 4. 会不会卡
+
+不会：列表是一次性 JSON，68 张卡片渲染成原生卡片；WebView 只在点开某张表单时出现，
+而且只加载一张表单页，不是整站。真正会卡的是「把事务中心整站塞进 WebView 当 UI」，
+这正是本方案要避免的。
+
+## 5. 实现顺序
+
+1. 后端：`affairs/tabs` + `affairs` 两个只读接口（CAS 会话 + 归一化 + 缓存）。
+2. 前端：办事项页接真数据（当前为演示数据，字段已对齐）。
+3. 后端：`affairs/{id}/launch` 换 ST。
+4. 前端：WebView 打开 launch URL（按平台降级）。

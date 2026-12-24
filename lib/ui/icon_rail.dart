@@ -56,11 +56,18 @@ class IconRail extends StatelessWidget {
             onTap: () => onSelect(2),
           ),
           _RailButton(
+            icon: Icons.grid_view_outlined,
+            selectedIcon: Icons.grid_view_rounded,
+            tooltip: '办事',
+            selected: index == 3,
+            onTap: () => onSelect(3),
+          ),
+          _RailButton(
             icon: Icons.menu_book_outlined,
             selectedIcon: Icons.menu_book,
             tooltip: '知识',
-            selected: index == 3,
-            onTap: () => onSelect(3),
+            selected: index == 4,
+            onTap: () => onSelect(4),
           ),
           const Spacer(),
           _RailButton(
