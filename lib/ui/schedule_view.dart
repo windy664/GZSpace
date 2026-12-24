@@ -34,6 +34,7 @@ class _ScheduleViewState extends State<ScheduleView> {
 
   /// 当前这一页显示几天：宽屏 7 天，平板 5 天，手机竖屏 3 天。
   int _pageSize = 7;
+  bool _bootstrapped = false;
 
   static DateTime _dayOf(DateTime date) =>
       DateTime(date.year, date.month, date.day);
@@ -41,8 +42,11 @@ class _ScheduleViewState extends State<ScheduleView> {
   int _pageSizeFor(double width) => width >= 700 ? 7 : (width >= 520 ? 5 : 3);
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_bootstrapped) return;
+    _bootstrapped = true;
+    _pageSize = _pageSizeFor(MediaQuery.sizeOf(context).width);
     _load();
   }
 
@@ -53,40 +57,76 @@ class _ScheduleViewState extends State<ScheduleView> {
       _loading = true;
       _notice = null;
     });
+    // 只查当前这一页 [页首 00:00, 页尾次日 00:00)，左闭右开。
+    final from = _pageStart.millisecondsSinceEpoch ~/ 1000;
+    final to =
+        _pageStart.add(Duration(days: _pageSize)).millisecondsSinceEpoch ~/
+        1000;
     try {
-      // 一次取 5 周，左右翻周就不用反复请求。
       final result = await transport.call('calendar.list', {
-        'days': 35,
+        'from': from,
+        'to': to,
         'limit': 500,
       });
-      final merged = <String, EventOccurrence>{};
+      final events = <String, EventOccurrence>{};
       for (final item in (result as List?) ?? const []) {
         if (item is! Map<String, dynamic>) continue;
         final event = EventOccurrence.fromJson(item);
-        merged['${event.eventId}@${event.startsAt}'] = event;
-      }
-      // `calendar.list` 只从「现在」往后给；今天的早课要靠 calendar.today 补回来。
-      try {
-        final today = await transport.call('calendar.today');
-        for (final item in (today as List?) ?? const []) {
-          if (item is! Map<String, dynamic>) continue;
-          final event = EventOccurrence.fromJson(item);
-          merged['${event.eventId}@${event.startsAt}'] = event;
-        }
-      } on TransportException {
-        // 老后端没有 today 接口就只用 list 的结果。
+        events['${event.eventId}@${event.startsAt}'] = event;
       }
       if (!mounted) return;
       setState(() {
-        _events = merged.values.toList();
+        _events = events.values.toList();
       });
     } on TransportException catch (error) {
+      // 老后端不认 from/to：退回「往后 N 天 + 今天」的老路径。
+      if (error.code == 'invalid_window' || error.code == 'invalid_argument') {
+        await _loadLegacy(error);
+        return;
+      }
       if (!mounted) return;
       setState(() {
         _notice = error.code == 'unknown_method'
             ? '后端还没有日程接口（需要 calendar.list）'
             : '日程加载失败：${_describe(error)}';
       });
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadLegacy(TransportException cause) async {
+    final transport = widget.controller.transport;
+    if (transport == null) return;
+    try {
+      final result = await transport.call('calendar.list', {
+        'days': 35,
+        'limit': 500,
+      });
+      final events = <String, EventOccurrence>{};
+      for (final item in (result as List?) ?? const []) {
+        if (item is! Map<String, dynamic>) continue;
+        final event = EventOccurrence.fromJson(item);
+        events['${event.eventId}@${event.startsAt}'] = event;
+      }
+      try {
+        final today = await transport.call('calendar.today');
+        for (final item in (today as List?) ?? const []) {
+          if (item is! Map<String, dynamic>) continue;
+          final event = EventOccurrence.fromJson(item);
+          events['${event.eventId}@${event.startsAt}'] = event;
+        }
+      } on TransportException {
+        // 老后端没有 today 接口也能用。
+      }
+      if (!mounted) return;
+      setState(() {
+        _events = events.values.toList();
+        _notice = '后端暂不支持区间查询，已退回「往后 35 天」模式';
+      });
+    } on TransportException catch (error) {
+      if (!mounted) return;
+      setState(() => _notice = '日程加载失败：${_describe(error)}');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -140,11 +180,12 @@ class _ScheduleViewState extends State<ScheduleView> {
     return list;
   }
 
-  /// 翻页：每次移动一整页（7/5/3 天）。
+  /// 翻页：每次移动一整页（7/5/3 天），并按新范围重新查询。
   void _shiftPage(int delta) {
     setState(() {
       _pageStart = _pageStart.add(Duration(days: _pageSize * delta));
     });
+    _load();
   }
 
   bool get _todayVisible {
@@ -158,6 +199,7 @@ class _ScheduleViewState extends State<ScheduleView> {
     setState(() {
       _pageStart = _dayOf(DateTime.now().subtract(const Duration(days: 1)));
     });
+    _load();
   }
 
   Future<void> _cancel(EventOccurrence event) async {
@@ -360,7 +402,13 @@ class _ScheduleViewState extends State<ScheduleView> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    _pageSize = _pageSizeFor(MediaQuery.sizeOf(context).width);
+    final pageSize = _pageSizeFor(MediaQuery.sizeOf(context).width);
+    if (pageSize != _pageSize) {
+      _pageSize = pageSize;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _load();
+      });
+    }
     final byDay = _byDay(_pageSize);
     final rows = _timeRows();
     final hasEvents = rows.isNotEmpty;

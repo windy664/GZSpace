@@ -6,10 +6,9 @@ import 'package:gzspace/core/transport.dart';
 import 'package:gzspace/ui/schedule_view.dart';
 
 class _Calendar implements Ru41Transport {
-  _Calendar(this.items, {this.todayItems = const []});
+  _Calendar(this.items);
 
   final List<Map<String, dynamic>> items;
-  final List<Map<String, dynamic>> todayItems;
   final calls = <String, List<Map<String, dynamic>?>>{};
 
   @override
@@ -17,8 +16,18 @@ class _Calendar implements Ru41Transport {
   @override
   Future<dynamic> call(String method, [Map<String, dynamic>? params]) async {
     calls.putIfAbsent(method, () => []).add(params);
-    if (method == 'calendar.list') return items;
-    if (method == 'calendar.today') return todayItems;
+    if (method == 'calendar.list') {
+      final from = params?['from'] as int?;
+      final to = params?['to'] as int?;
+      if (from != null && to != null) {
+        return items.whereType<Map<String, dynamic>>().where((item) {
+          final start = item['starts_at'] as int;
+          return start >= from && start < to;
+        }).toList();
+      }
+      return items;
+    }
+    if (method == 'calendar.today') return const [];
     if (method == 'calendar.conflicts') return const [];
     return const {};
   }
@@ -62,7 +71,7 @@ Map<String, dynamic> _event(
   };
 }
 
-Future<void> _pump(
+Future<_Calendar> _pump(
   WidgetTester tester,
   _Calendar calendar, {
   Size size = const Size(1200, 900),
@@ -76,6 +85,7 @@ Future<void> _pump(
     MaterialApp(home: ScheduleView(controller: controller)),
   );
   await tester.pump(const Duration(milliseconds: 300));
+  return calendar;
 }
 
 void main() {
@@ -109,14 +119,28 @@ void main() {
     expect(find.textContaining('线上'), findsNothing);
   });
 
-  testWidgets('今天已过去的日程会被 calendar.today 补回来', (tester) async {
-    await _pump(
+  testWidgets('今天已过去的日程用 from/to 也能查回来', (tester) async {
+    final calendar = await _pump(
       tester,
-      _Calendar(const [], todayItems: [_event('evt_past', '早八', _day(0, 1))]),
+      _Calendar([_event('evt_past', '早八', _day(0, 1))]),
     );
 
     expect(find.text('早八'), findsOneWidget);
     expect(find.text('01:00'), findsNWidgets(2));
+
+    // 请求按页面区间走：昨天 00:00 起、左闭右开
+    final call = calendar.calls['calendar.list']!.single;
+    final yesterday = DateTime.now().subtract(const Duration(days: 1));
+    expect(
+      call!['from'],
+      DateTime(
+            yesterday.year,
+            yesterday.month,
+            yesterday.day,
+          ).millisecondsSinceEpoch ~/
+          1000,
+    );
+    expect(call['days'], isNull);
   });
 
   testWidgets('空页显示空态，不铺空表', (tester) async {

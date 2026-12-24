@@ -126,6 +126,9 @@ class HttpTransport implements Ru41Transport {
       'calendar.list' => _send(
         'GET',
         _uri('/api/v1/calendar', {
+          // from/to 区间查询（左闭右开，Unix 秒）；两者都给时后端忽略 days。
+          if (p['from'] != null) 'from': '${p['from']}',
+          if (p['to'] != null) 'to': '${p['to']}',
           if (p['days'] != null) 'days': '${p['days']}',
           if (p['limit'] != null) 'limit': '${p['limit']}',
         }),
