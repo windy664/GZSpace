@@ -32,7 +32,7 @@ class AppMenuEntry {
   final bool enabled;
 }
 
-const double _itemHeight = 38;
+const double _itemHeight = 32;
 const double _menuWidth = 264;
 
 Future<void> showAppMenu(
@@ -44,10 +44,10 @@ Future<void> showAppMenu(
   final media = MediaQuery.of(context);
   final screen = media.size;
 
-  var height = 12.0;
+  var height = 8.0;
   for (final entry in entries) {
     height += _itemHeight;
-    if (entry.separatorAfter) height += 9;
+    if (entry.separatorAfter) height += 8;
   }
 
   final left = position.dx.clamp(8.0, screen.width - _menuWidth - 8);
@@ -135,7 +135,7 @@ class _MenuSurface extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: theme.colorScheme.outlineVariant),
               ),
-              padding: const EdgeInsets.symmetric(vertical: 6),
+              padding: const EdgeInsets.symmetric(vertical: 4),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -143,7 +143,8 @@ class _MenuSurface extends StatelessWidget {
                     _MenuRow(entry: entry),
                     if (entry.separatorAfter)
                       Divider(
-                        height: 9,
+                        height: 8,
+                        thickness: 0.6,
                         color: theme.colorScheme.outlineVariant,
                       ),
                   ],
@@ -201,7 +202,7 @@ class _MenuRowState extends State<_MenuRow> {
               if (entry.icon != null) ...[
                 Icon(
                   entry.icon,
-                  size: 16,
+                  size: 15,
                   color: entry.danger
                       ? theme.colorScheme.error
                       : theme.colorScheme.onSurfaceVariant,
@@ -213,7 +214,10 @@ class _MenuRowState extends State<_MenuRow> {
                   entry.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(color: color),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: color,
+                    fontSize: 13,
+                  ),
                 ),
               ),
               if (entry.selected)

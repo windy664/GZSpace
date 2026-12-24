@@ -660,24 +660,8 @@ class _MarkdownEditorState extends State<_MarkdownEditor> {
                 )
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-                  itemCount: _blocks.length + (_editing == null ? 1 : 0),
+                  itemCount: _blocks.length,
                   itemBuilder: (context, index) {
-                    if (index == _blocks.length) {
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: () {
-                              setState(() => _blocks = [..._blocks, '']);
-                              _startEdit(_blocks.length - 1);
-                            },
-                            icon: const Icon(Icons.add, size: 16),
-                            label: const Text('添加段落'),
-                          ),
-                        ),
-                      );
-                    }
                     if (index == _editing) {
                       return Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
