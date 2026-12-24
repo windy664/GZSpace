@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_menu.dart';
@@ -61,31 +62,18 @@ List<KNode> _demoTree() => [
 class _KnowledgePageState extends State<KnowledgePage> {
   late final List<KNode> _tree = _demoTree();
   KNode? _selected;
-  final _editor = TextEditingController();
-  final _focus = FocusNode();
+  final _title = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _select(_findFirstNote(_tree));
-    _editor.addListener(_onChanged);
   }
 
   @override
   void dispose() {
-    _editor
-      ..removeListener(_onChanged)
-      ..dispose();
-    _focus.dispose();
+    _title.dispose();
     super.dispose();
-  }
-
-  void _onChanged() {
-    final node = _selected;
-    if (node == null || node.content == _editor.text) return;
-    node.content = _editor.text;
-    node.dirty = true;
-    setState(() {});
   }
 
   KNode? _findFirstNote(List<KNode> nodes) {
@@ -101,8 +89,7 @@ class _KnowledgePageState extends State<KnowledgePage> {
     if (node == null || node.isFolder) return;
     setState(() {
       _selected = node;
-      _editor.text = node.content;
-      _editor.selection = TextSelection.collapsed(offset: node.content.length);
+      _title.text = node.name;
     });
   }
 
@@ -115,12 +102,10 @@ class _KnowledgePageState extends State<KnowledgePage> {
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= 880;
           if (!wide) {
-            return _Editor(
+            return _MarkdownEditor(
               node: _selected,
-              controller: _editor,
-              focus: _focus,
-              onWrap: _wrap,
-              onPrefix: _prefix,
+              title: _title,
+              onChanged: (content) => _selected?.content = content,
               onTitle: _renameSelected,
             );
           }
@@ -142,12 +127,10 @@ class _KnowledgePageState extends State<KnowledgePage> {
                 color: theme.colorScheme.outlineVariant,
               ),
               Expanded(
-                child: _Editor(
+                child: _MarkdownEditor(
                   node: _selected,
-                  controller: _editor,
-                  focus: _focus,
-                  onWrap: _wrap,
-                  onPrefix: _prefix,
+                  title: _title,
+                  onChanged: (content) => _selected?.content = content,
                   onTitle: _renameSelected,
                 ),
               ),
@@ -165,40 +148,6 @@ class _KnowledgePageState extends State<KnowledgePage> {
       node.name = title.endsWith('.md') ? title : '$title.md';
       node.dirty = true;
     });
-  }
-
-  // ---- 格式命令 -----------------------------------------------------------
-
-  void _wrap(String before, String after) {
-    final value = _editor.value;
-    final selection = value.selection;
-    if (!selection.isValid) return;
-    final text = value.text;
-    final selected = selection.textInside(text);
-    final replacement = '$before$selected$after';
-    _editor.value = TextEditingValue(
-      text: text.replaceRange(selection.start, selection.end, replacement),
-      selection: TextSelection(
-        baseOffset: selection.start,
-        extentOffset: selection.start + replacement.length,
-      ),
-    );
-    _focus.requestFocus();
-  }
-
-  void _prefix(String prefix) {
-    final value = _editor.value;
-    final text = value.text;
-    final selection = value.selection;
-    if (!selection.isValid) return;
-    final lineStart = text.lastIndexOf('\n', selection.start - 1) + 1;
-    _editor.value = TextEditingValue(
-      text: text.replaceRange(lineStart, lineStart, prefix),
-      selection: TextSelection.collapsed(
-        offset: selection.start + prefix.length,
-      ),
-    );
-    _focus.requestFocus();
   }
 
   // ---- 目录树操作 ---------------------------------------------------------
@@ -225,7 +174,7 @@ class _KnowledgePageState extends State<KnowledgePage> {
             _tree.add(created);
           }
           _selected = created;
-          _editor.text = created.content;
+          _title.text = created.name;
         });
       case 'new-folder':
         final parent = node.isFolder ? node : _parentOf(node);
@@ -261,7 +210,7 @@ class _KnowledgePageState extends State<KnowledgePage> {
           list.removeWhere((item) => item.id == node.id);
           if (_selected?.id == node.id) {
             _selected = _findFirstNote(_tree);
-            _editor.text = _selected?.content ?? '';
+            _title.text = _selected?.name ?? '';
           }
         });
     }
@@ -550,29 +499,95 @@ class _TreeRowState extends State<_TreeRow> {
 }
 
 // ---------------------------------------------------------------------------
-// 编辑器
+// 编辑器（Typora/Obsidian 风格：默认渲染，点段落进入源码编辑）
 // ---------------------------------------------------------------------------
 
-class _Editor extends StatelessWidget {
-  const _Editor({
+class _MarkdownEditor extends StatefulWidget {
+  const _MarkdownEditor({
     required this.node,
-    required this.controller,
-    required this.focus,
-    required this.onWrap,
-    required this.onPrefix,
+    required this.title,
+    required this.onChanged,
     required this.onTitle,
   });
 
   final KNode? node;
-  final TextEditingController controller;
-  final FocusNode focus;
-  final void Function(String before, String after) onWrap;
-  final ValueChanged<String> onPrefix;
+  final TextEditingController title;
+  final ValueChanged<String> onChanged;
   final ValueChanged<String> onTitle;
+
+  @override
+  State<_MarkdownEditor> createState() => _MarkdownEditorState();
+}
+
+class _MarkdownEditorState extends State<_MarkdownEditor> {
+  List<String> _blocks = const [];
+  int? _editing;
+  TextEditingController? _block;
+  final _blockFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MarkdownEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.node?.id != widget.node?.id) {
+      _commit();
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _block?.dispose();
+    _blockFocus.dispose();
+    super.dispose();
+  }
+
+  void _load() {
+    final content = widget.node?.content ?? '';
+    _blocks = content
+        .split(RegExp(r'\n\s*\n'))
+        .map((block) => block.trimLeft())
+        .where((block) => block.isNotEmpty)
+        .toList();
+    _editing = null;
+    _block?.dispose();
+    _block = null;
+    if (mounted) setState(() {});
+  }
+
+  void _startEdit(int index) {
+    if (_editing == index) return;
+    _commit();
+    setState(() {
+      _editing = index;
+      _block = TextEditingController(text: _blocks[index]);
+      _block!.selection = TextSelection.collapsed(
+        offset: _blocks[index].length,
+      );
+    });
+  }
+
+  void _commit() {
+    final index = _editing;
+    final controller = _block;
+    if (index == null || controller == null || index >= _blocks.length) return;
+    _blocks = [..._blocks]..[index] = controller.text;
+    _editing = null;
+    controller.dispose();
+    _block = null;
+    widget.onChanged(_blocks.join('\n\n'));
+    if (mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final node = widget.node;
     if (node == null) {
       return Center(
         child: Text(
@@ -583,18 +598,18 @@ class _Editor extends StatelessWidget {
         ),
       );
     }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 标题
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 2),
           child: Row(
             children: [
               Expanded(
                 child: TextField(
-                  controller: TextEditingController(text: node!.name),
-                  onSubmitted: onTitle,
+                  controller: widget.title,
+                  onSubmitted: widget.onTitle,
                   style: theme.textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
@@ -605,7 +620,7 @@ class _Editor extends StatelessWidget {
                   ),
                 ),
               ),
-              if (node!.dirty)
+              if (node.dirty)
                 Text(
                   '未保存',
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -618,109 +633,225 @@ class _Editor extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
           child: Text(
-            '演示：内容仅在内存，未接后端',
+            '点击任意段落进入编辑，其余部分保持渲染 · 演示数据未接后端',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.outline,
             ),
           ),
         ),
-        // Word 式工具栏
-        _FormatBar(onWrap: onWrap, onPrefix: onPrefix),
+        _FormatBar(
+          enabled: _editing != null,
+          onWrap: (before, after) => _wrap(before, after),
+          onPrefix: (prefix) => _prefix(prefix),
+          onDone: _commit,
+        ),
         Divider(height: 1, color: theme.colorScheme.outlineVariant),
-        // 编辑区
         Expanded(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
-            child: TextField(
-              controller: controller,
-              focusNode: focus,
-              maxLines: null,
-              expands: true,
-              textAlignVertical: TextAlignVertical.top,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                height: 1.7,
-                fontFamily: 'monospace',
-              ),
-              decoration: const InputDecoration(
-                border: InputBorder.none,
-                isCollapsed: true,
-                hintText: '开始写 Markdown…',
-              ),
-              contextMenuBuilder: (context, state) {
-                return AdaptiveTextSelectionToolbar.buttonItems(
-                  anchors: state.contextMenuAnchors,
-                  buttonItems: [
-                    ContextMenuButtonItem(
-                      label: '加粗',
-                      onPressed: () {
-                        state.hideToolbar();
-                        onWrap('**', '**');
-                      },
-                    ),
-                    ContextMenuButtonItem(
-                      label: '斜体',
-                      onPressed: () {
-                        state.hideToolbar();
-                        onWrap('*', '*');
-                      },
-                    ),
-                    ContextMenuButtonItem(
-                      label: '高亮',
-                      onPressed: () {
-                        state.hideToolbar();
-                        onWrap('==', '==');
-                      },
-                    ),
-                    ContextMenuButtonItem(
-                      label: '行内代码',
-                      onPressed: () {
-                        state.hideToolbar();
-                        onWrap('`', '`');
-                      },
-                    ),
-                    ContextMenuButtonItem(
-                      label: '复制',
-                      onPressed: () {
-                        state.hideToolbar();
-                        final text = state.textEditingValue.selection
-                            .textInside(state.textEditingValue.text);
-                        Clipboard.setData(ClipboardData(text: text));
-                      },
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
+          child: _blocks.isEmpty
+              ? Center(
+                  child: TextButton.icon(
+                    onPressed: () {
+                      setState(() => _blocks = ['']);
+                      _startEdit(0);
+                    },
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('开始写'),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+                  itemCount: _blocks.length + (_editing == null ? 1 : 0),
+                  itemBuilder: (context, index) {
+                    if (index == _blocks.length) {
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () {
+                              setState(() => _blocks = [..._blocks, '']);
+                              _startEdit(_blocks.length - 1);
+                            },
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('添加段落'),
+                          ),
+                        ),
+                      );
+                    }
+                    if (index == _editing) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Focus(
+                          child: TextField(
+                            controller: _block,
+                            focusNode: _blockFocus,
+                            autofocus: true,
+                            minLines: 1,
+                            maxLines: null,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              height: 1.7,
+                              fontFamily: 'monospace',
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              filled: true,
+                              fillColor: theme.colorScheme.surfaceContainerLow,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: BorderSide(
+                                  color: theme.colorScheme.outlineVariant,
+                                ),
+                              ),
+                            ),
+                            contextMenuBuilder: (context, state) {
+                              return AdaptiveTextSelectionToolbar.buttonItems(
+                                anchors: state.contextMenuAnchors,
+                                buttonItems: [
+                                  ContextMenuButtonItem(
+                                    label: '加粗',
+                                    onPressed: () {
+                                      state.hideToolbar();
+                                      _wrap('**', '**');
+                                    },
+                                  ),
+                                  ContextMenuButtonItem(
+                                    label: '斜体',
+                                    onPressed: () {
+                                      state.hideToolbar();
+                                      _wrap('*', '*');
+                                    },
+                                  ),
+                                  ContextMenuButtonItem(
+                                    label: '高亮',
+                                    onPressed: () {
+                                      state.hideToolbar();
+                                      _wrap('==', '==');
+                                    },
+                                  ),
+                                  ContextMenuButtonItem(
+                                    label: '行内代码',
+                                    onPressed: () {
+                                      state.hideToolbar();
+                                      _wrap('`', '`');
+                                    },
+                                  ),
+                                  ContextMenuButtonItem(
+                                    label: '复制',
+                                    onPressed: () {
+                                      state.hideToolbar();
+                                      final value = state.textEditingValue;
+                                      Clipboard.setData(
+                                        ClipboardData(
+                                          text: value.selection.textInside(
+                                            value.text,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                  ContextMenuButtonItem(
+                                    label: '完成',
+                                    onPressed: () {
+                                      state.hideToolbar();
+                                      _commit();
+                                    },
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                      );
+                    }
+                    return MouseRegion(
+                      cursor: SystemMouseCursors.text,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _startEdit(index),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: GptMarkdown(
+                            _blocks[index],
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              height: 1.75,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
         ),
       ],
     );
   }
+
+  void _wrap(String before, String after) {
+    final controller = _block;
+    if (controller == null) return;
+    final value = controller.value;
+    final selection = value.selection;
+    if (!selection.isValid) return;
+    final text = value.text;
+    final selected = selection.textInside(text);
+    final replacement = '$before$selected$after';
+    controller.value = TextEditingValue(
+      text: text.replaceRange(selection.start, selection.end, replacement),
+      selection: TextSelection(
+        baseOffset: selection.start,
+        extentOffset: selection.start + replacement.length,
+      ),
+    );
+    _blockFocus.requestFocus();
+  }
+
+  void _prefix(String prefix) {
+    final controller = _block;
+    if (controller == null) return;
+    final value = controller.value;
+    final text = value.text;
+    final selection = value.selection;
+    if (!selection.isValid) return;
+    final lineStart = text.lastIndexOf('\n', selection.start - 1) + 1;
+    controller.value = TextEditingValue(
+      text: text.replaceRange(lineStart, lineStart, prefix),
+      selection: TextSelection.collapsed(
+        offset: selection.start + prefix.length,
+      ),
+    );
+    _blockFocus.requestFocus();
+  }
 }
 
 class _FormatBar extends StatelessWidget {
-  const _FormatBar({required this.onWrap, required this.onPrefix});
+  const _FormatBar({
+    required this.enabled,
+    required this.onWrap,
+    required this.onPrefix,
+    required this.onDone,
+  });
 
+  final bool enabled;
   final void Function(String before, String after) onWrap;
   final ValueChanged<String> onPrefix;
+  final VoidCallback onDone;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     Widget button(IconData icon, String tooltip, VoidCallback onTap) {
+      final color = enabled
+          ? theme.colorScheme.onSurfaceVariant
+          : theme.colorScheme.outline.withValues(alpha: 0.4);
       return Tooltip(
-        message: tooltip,
+        message: enabled ? tooltip : '先点击一个段落再使用',
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
+          onTap: enabled ? onTap : null,
           child: SizedBox(
             width: 34,
             height: 34,
-            child: Icon(
-              icon,
-              size: 18,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            child: Icon(icon, size: 18, color: color),
           ),
         ),
       );
@@ -752,7 +883,8 @@ class _FormatBar extends StatelessWidget {
           button(Icons.check_box_outlined, '待办', () => onPrefix('- [ ] ')),
           divider(),
           button(Icons.link, '链接', () => onWrap('[', '](https://)')),
-          button(Icons.horizontal_rule, '分隔线', () => onPrefix('\n---\n')),
+          divider(),
+          button(Icons.check, '完成编辑', onDone),
         ],
       ),
     );
