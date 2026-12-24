@@ -958,6 +958,8 @@ class AppController extends ChangeNotifier {
     if (transport == null) return;
     _eventSub?.cancel();
     final startedAt = DateTime.now();
+    // 订阅成功即视为在线：没有新事件时不会来帧，不能等第一帧才置 true。
+    eventsOnline = true;
     _eventSub = transport
         .events(after: meta?.eventCursor)
         .listen(
