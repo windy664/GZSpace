@@ -1,12 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// 统一菜单样式：Codex 观感 —— 12 圆角、细边框、轻阴影、无滚动条装饰。
-ShapeBorder appMenuShape(BuildContext context) => RoundedRectangleBorder(
-  borderRadius: BorderRadius.circular(12),
-  side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-);
-
-/// 一条菜单项。
+/// 统一菜单：淡入 + 轻微放大（0.96 → 1），而不是系统默认的「向下展开」。
+///
+/// 位置以点击点为准，自动夹在屏幕内；点空白处或按 Esc 关闭。
 class AppMenuEntry {
   const AppMenuEntry({
     required this.label,
@@ -15,6 +12,8 @@ class AppMenuEntry {
     this.danger = false,
     this.onSelected,
     this.separatorAfter = false,
+    this.selected = false,
+    this.enabled = true,
   });
 
   final String label;
@@ -26,75 +25,218 @@ class AppMenuEntry {
   /// 在这一项之后画分隔线。
   final bool separatorAfter;
 
-  PopupMenuEntry<String> build(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = danger
-        ? theme.colorScheme.error
-        : theme.colorScheme.onSurface;
-    return PopupMenuItem<String>(
-      value: label,
-      height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      child: Row(
-        children: [
-          if (icon != null) ...[
-            Icon(
-              icon,
-              size: 16,
-              color: danger
-                  ? theme.colorScheme.error
-                  : theme.colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 10),
-          ],
-          Expanded(
-            child: Text(
-              label,
-              style: theme.textTheme.bodyMedium?.copyWith(color: color),
-            ),
-          ),
-          if (shortcut != null)
-            Text(
-              shortcut!,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.outline,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
+  /// 选中态：右侧打勾。
+  final bool selected;
+
+  /// 是否可点（false 用作说明行）。
+  final bool enabled;
 }
 
-/// 在 [position]（全局坐标）弹出一组菜单项。
+const double _itemHeight = 38;
+const double _menuWidth = 264;
+
 Future<void> showAppMenu(
   BuildContext context,
   Offset position,
   List<AppMenuEntry> entries,
 ) async {
-  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
-  final size = overlay?.size ?? MediaQuery.of(context).size;
-  final selected = await showMenu<String>(
+  if (entries.isEmpty) return;
+  final media = MediaQuery.of(context);
+  final screen = media.size;
+
+  var height = 12.0;
+  for (final entry in entries) {
+    height += _itemHeight;
+    if (entry.separatorAfter) height += 9;
+  }
+
+  final left = position.dx.clamp(8.0, screen.width - _menuWidth - 8);
+  // 点击点偏下时向上展开，避免菜单被裁掉。
+  final openUp = position.dy + height > screen.height - 8;
+  final top = openUp
+      ? (position.dy - height).clamp(8.0, screen.height - height - 8)
+      : position.dy.clamp(8.0, screen.height - height - 8);
+
+  final selected = await showGeneralDialog<String>(
     context: context,
-    color: Theme.of(context).colorScheme.surface,
-    elevation: 8,
-    shape: appMenuShape(context),
-    menuPadding: const EdgeInsets.symmetric(vertical: 6),
-    position: RelativeRect.fromLTRB(
-      position.dx,
-      position.dy,
-      size.width - position.dx,
-      size.height - position.dy,
-    ),
-    items: [
-      for (final entry in entries) ...[
-        entry.build(context),
-        if (entry.separatorAfter) const PopupMenuDivider(height: 9),
-      ],
-    ],
+    barrierDismissible: true,
+    barrierLabel: '关闭菜单',
+    barrierColor: Colors.transparent,
+    transitionDuration: const Duration(milliseconds: 140),
+    pageBuilder: (context, animation, secondary) {
+      return Stack(
+        children: [
+          Positioned(
+            left: left,
+            top: top,
+            width: _menuWidth,
+            child: _MenuSurface(entries: entries, openUp: openUp),
+          ),
+        ],
+      );
+    },
+    transitionBuilder: (context, animation, secondary, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.96, end: 1).animate(curved),
+          alignment: openUp ? Alignment.bottomLeft : Alignment.topLeft,
+          child: child,
+        ),
+      );
+    },
   );
+
   if (selected == null) return;
   for (final entry in entries) {
-    if (entry.label == selected) entry.onSelected?.call();
+    if (entry.label == selected) {
+      entry.onSelected?.call();
+      return;
+    }
+  }
+}
+
+class _MenuSurface extends StatelessWidget {
+  const _MenuSurface({required this.entries, required this.openUp});
+
+  final List<AppMenuEntry> entries;
+  final bool openUp;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Shortcuts(
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+      },
+      child: Actions(
+        actions: {
+          DismissIntent: CallbackAction<DismissIntent>(
+            onInvoke: (_) {
+              Navigator.of(context).maybePop();
+              return null;
+            },
+          ),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Material(
+            color: theme.colorScheme.surface,
+            elevation: 8,
+            borderRadius: BorderRadius.circular(12),
+            clipBehavior: Clip.antiAlias,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: theme.colorScheme.outlineVariant),
+              ),
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final entry in entries) ...[
+                    _MenuRow(entry: entry),
+                    if (entry.separatorAfter)
+                      Divider(
+                        height: 9,
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuRow extends StatefulWidget {
+  const _MenuRow({required this.entry});
+
+  final AppMenuEntry entry;
+
+  @override
+  State<_MenuRow> createState() => _MenuRowState();
+}
+
+class _MenuRowState extends State<_MenuRow> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final entry = widget.entry;
+    final color = !entry.enabled
+        ? theme.colorScheme.outline
+        : entry.danger
+        ? theme.colorScheme.error
+        : theme.colorScheme.onSurface;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onTap: entry.enabled
+            ? () => Navigator.of(context).pop(entry.label)
+            : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 100),
+          height: _itemHeight,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          color: _hover
+              ? (entry.danger
+                    ? theme.colorScheme.errorContainer.withValues(alpha: 0.5)
+                    : theme.colorScheme.surfaceContainerHigh)
+              : Colors.transparent,
+          child: Row(
+            children: [
+              if (entry.icon != null) ...[
+                Icon(
+                  entry.icon,
+                  size: 16,
+                  color: entry.danger
+                      ? theme.colorScheme.error
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: Text(
+                  entry.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: color),
+                ),
+              ),
+              if (entry.selected)
+                Icon(Icons.check, size: 16, color: theme.colorScheme.primary),
+              if (entry.shortcut != null)
+                Flexible(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Text(
+                      entry.shortcut!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.outline,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

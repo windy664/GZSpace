@@ -1372,43 +1372,37 @@ class _BackendChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = controller.activeModelLabel;
-    return PopupMenuButton<String>(
-      tooltip: '选择模型',
-      position: PopupMenuPosition.over,
-      onSelected: (value) =>
-          controller.selectBackend(value == '__default' ? null : value),
-      itemBuilder: (context) => [
-        const PopupMenuItem(value: '__default', child: Text('默认')),
-        for (final item in controller.backends)
-          PopupMenuItem(
-            value: item.id,
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    item.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (item.model != null && item.model!.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    item.id,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.outline,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-      ],
-      child: _Chip(
-        icon: Icons.auto_awesome_outlined,
-        label: active == null || active.isEmpty ? '默认模型' : active,
+    return Builder(
+      builder: (context) => GestureDetector(
+        onTap: () => _open(context),
+        child: _Chip(
+          icon: Icons.auto_awesome_outlined,
+          label: active == null || active.isEmpty ? '默认模型' : active,
+        ),
       ),
     );
+  }
+
+  Future<void> _open(BuildContext context) async {
+    final box = context.findRenderObject() as RenderBox?;
+    final position = box == null
+        ? Offset.zero
+        : box.localToGlobal(Offset(0, box.size.height + 4));
+    await showAppMenu(context, position, [
+      AppMenuEntry(
+        label: '默认',
+        icon: Icons.auto_awesome_outlined,
+        selected: controller.selectedBackend == null,
+        onSelected: () => controller.selectBackend(null),
+      ),
+      for (final item in controller.backends)
+        AppMenuEntry(
+          label: item.label,
+          shortcut: item.id,
+          selected: controller.selectedBackend == item.id,
+          onSelected: () => controller.selectBackend(item.id),
+        ),
+    ]);
   }
 }
 
@@ -1530,7 +1524,7 @@ class _ThinkingBlockState extends State<_ThinkingBlock> {
 }
 
 /// 原生权限选项（Codex：read-only / workspace-write / full-access）。
-/// 后端没声明选项（pi）时不显示。
+/// 后端没声明选项时不显示。
 class _AccessModeChip extends StatelessWidget {
   const _AccessModeChip({required this.controller});
 
@@ -1538,96 +1532,45 @@ class _AccessModeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final options = controller.accessModeOptions;
     if (options.isEmpty) return const SizedBox.shrink();
-
     final selectedId = controller.selectedAccessMode;
     AccessModeOption? selected;
     for (final item in options) {
       if (item.id == selectedId) selected = item;
     }
-
-    return PopupMenuButton<String>(
-      tooltip: '任务权限（底座原生选项）',
-      position: PopupMenuPosition.over,
-      color: theme.colorScheme.surface,
-      elevation: 8,
-      shape: appMenuShape(context),
-      menuPadding: const EdgeInsets.symmetric(vertical: 6),
-      onSelected: (value) =>
-          controller.setAccessMode(value == '__default' ? null : value),
-      itemBuilder: (context) => [
-        const PopupMenuItem(
-          value: '__default',
-          height: 44,
-          child: Text('默认权限'),
-        ),
-        if (!controller.accessModeIsSandboxed)
-          const PopupMenuItem<String>(
-            enabled: false,
-            height: 34,
-            child: Text('工具白名单，不是系统沙箱', style: TextStyle(fontSize: 12)),
-          ),
-        for (final option in options)
-          PopupMenuItem(
-            value: option.id,
-            height: 52,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(option.label),
-                      if (option.native != null)
-                        Text(
-                          option.native!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.outline,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                if (option.id == selectedId)
-                  Icon(Icons.check, size: 16, color: theme.colorScheme.primary),
-              ],
-            ),
-          ),
-      ],
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(8, 5, 6, 5),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.shield_outlined,
-              size: 14,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              selected?.label ?? '默认权限',
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            Icon(
-              Icons.keyboard_arrow_down,
-              size: 15,
-              color: theme.colorScheme.outline,
-            ),
-          ],
+    return Builder(
+      builder: (context) => GestureDetector(
+        onTap: () => _open(context),
+        child: _Chip(
+          icon: Icons.shield_outlined,
+          label: selected?.label ?? '默认权限',
         ),
       ),
     );
+  }
+
+  Future<void> _open(BuildContext context) async {
+    final box = context.findRenderObject() as RenderBox?;
+    final position = box == null
+        ? Offset.zero
+        : box.localToGlobal(Offset(0, box.size.height + 4));
+    await showAppMenu(context, position, [
+      AppMenuEntry(
+        label: '默认权限',
+        icon: Icons.shield_outlined,
+        selected: controller.selectedAccessMode == null,
+        onSelected: () => controller.setAccessMode(null),
+      ),
+      if (!controller.accessModeIsSandboxed)
+        const AppMenuEntry(label: '工具白名单，不是系统沙箱', enabled: false),
+      for (final option in controller.accessModeOptions)
+        AppMenuEntry(
+          label: option.label,
+          shortcut: option.native,
+          selected: controller.selectedAccessMode == option.id,
+          onSelected: () => controller.setAccessMode(option.id),
+        ),
+    ]);
   }
 }
