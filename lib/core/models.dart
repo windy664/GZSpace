@@ -95,6 +95,7 @@ class BackendInfo {
     this.supportsResume = false,
     this.supportsAccessModes = false,
     this.accessModes = const [],
+    this.planIsSandboxed = true,
   });
 
   /// 路由键（codex / pi …），`tasks.enqueue` 用的是它。
@@ -111,8 +112,11 @@ class BackendInfo {
   /// 底座是否声明了任务级权限模式（Codex 为 true，pi 为 false）。
   final bool supportsAccessModes;
 
-  /// 原生权限选项；为空表示不支持（pi）。
+  /// 原生权限选项；为空表示不支持。
   final List<AccessModeOption> accessModes;
+
+  /// 「只读」是否是 OS 沙箱（Codex true / pi false）。
+  final bool planIsSandboxed;
 
   /// 界面上显示什么：优先模型名。
   String get label {
@@ -127,6 +131,7 @@ class BackendInfo {
     description: json['description'] as String?,
     supportsResume: json['supports_resume'] as bool? ?? false,
     supportsAccessModes: json['supports_access_modes'] as bool? ?? false,
+    planIsSandboxed: json['plan_is_sandboxed'] as bool? ?? true,
     accessModes:
         (json['access_modes'] as List?)
             ?.whereType<Map<String, dynamic>>()

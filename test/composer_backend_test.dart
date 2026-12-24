@@ -46,14 +46,14 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
 
-    // 没有选择、后端也没给默认时显示「默认模型」，不猜第一个。
-    expect(controller.activeBackend, isNull);
-    await tester.tap(find.text('默认模型'));
+    // 没选择时优先展示能报出模型的底座（pi），而不是「默认模型」。
+    expect(controller.activeBackend, 'pi');
+    await tester.tap(find.text('intern/Sage-S2.1-Flash'));
     await tester.pumpAndSettle();
 
-    // 菜单里显示的是模型名，不是路由键。
-    expect(find.text('intern/Sage-S2.1-Flash'), findsOneWidget);
-    await tester.tap(find.text('intern/Sage-S2.1-Flash'));
+    // 打开后：芯片 + 菜单项各一个。
+    expect(find.text('intern/Sage-S2.1-Flash'), findsNWidgets(2));
+    await tester.tap(find.text('intern/Sage-S2.1-Flash').last);
     await tester.pumpAndSettle();
 
     expect(controller.activeBackend, 'pi');

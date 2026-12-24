@@ -74,9 +74,12 @@ class AppController extends ChangeNotifier {
     }
     final fromMeta = meta?.defaultBackend;
     if (fromMeta != null && fromMeta.isNotEmpty) return fromMeta;
-    // 不猜「第一个底座」：Ru41 的默认底座是配置项（当前 pi），
-    // 前端不知道就不能假装知道；null 表示「用后端默认」。
-    return null;
+    // /status 还没给 default_backend 时，优先选「能报出具体模型」的底座
+    // （当前是 pi），避免显示「默认模型」这种空话。
+    for (final item in backends) {
+      if (item.model != null && item.model!.trim().isNotEmpty) return item.id;
+    }
+    return backends.isEmpty ? null : backends.first.id;
   }
 
   /// 界面上展示的模型名：优先底座上报的 model，其次 id。
@@ -343,6 +346,15 @@ class AppController extends ChangeNotifier {
       if (item.id == id) return item.accessModes;
     }
     return const [];
+  }
+
+  /// 当前底座的「只读」是否是真正的 OS 沙箱。
+  bool get accessModeIsSandboxed {
+    final id = activeBackend;
+    for (final item in backends) {
+      if (item.id == id) return item.planIsSandboxed;
+    }
+    return true;
   }
 
   void setAccessMode(String? id) {

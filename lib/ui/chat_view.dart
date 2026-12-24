@@ -1563,6 +1563,12 @@ class _AccessModeChip extends StatelessWidget {
           height: 44,
           child: Text('默认权限'),
         ),
+        if (!controller.accessModeIsSandboxed)
+          const PopupMenuItem<String>(
+            enabled: false,
+            height: 34,
+            child: Text('工具白名单，不是系统沙箱', style: TextStyle(fontSize: 12)),
+          ),
         for (final option in options)
           PopupMenuItem(
             value: option.id,
