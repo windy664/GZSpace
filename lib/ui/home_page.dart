@@ -7,6 +7,7 @@ import 'conversation_list.dart';
 import 'icon_rail.dart';
 import 'logs_view.dart';
 import 'schedule_view.dart';
+import 'social/social_chat_page.dart';
 
 /// 外壳：图标栏 +（对话页额外有会话历史）+ 内容。
 class HomePage extends StatefulWidget {
@@ -30,6 +31,7 @@ class _HomePageState extends State<HomePage> {
         final today = controller.todos?.today.length ?? 0;
         final pages = <Widget>[
           ChatView(controller: controller),
+          const SocialChatPage(),
           ScheduleView(controller: controller),
           LogsView(controller: controller),
         ];
@@ -71,6 +73,11 @@ class _HomePageState extends State<HomePage> {
                     icon: Icon(Icons.forum_outlined),
                     selectedIcon: Icon(Icons.forum),
                     label: '对话',
+                  ),
+                  const NavigationDestination(
+                    icon: Icon(Icons.chat_bubble_outline),
+                    selectedIcon: Icon(Icons.chat_bubble),
+                    label: '聊天',
                   ),
                   NavigationDestination(
                     icon: Badge(
