@@ -54,13 +54,26 @@ class _ScheduleViewState extends State<ScheduleView> {
         'days': 35,
         'limit': 500,
       });
-      final list = (result as List?)
-          ?.whereType<Map<String, dynamic>>()
-          .map(EventOccurrence.fromJson)
-          .toList();
+      final merged = <String, EventOccurrence>{};
+      for (final item in (result as List?) ?? const []) {
+        if (item is! Map<String, dynamic>) continue;
+        final event = EventOccurrence.fromJson(item);
+        merged['${event.eventId}@${event.startsAt}'] = event;
+      }
+      // `calendar.list` 只从「现在」往后给；今天的早课要靠 calendar.today 补回来。
+      try {
+        final today = await transport.call('calendar.today');
+        for (final item in (today as List?) ?? const []) {
+          if (item is! Map<String, dynamic>) continue;
+          final event = EventOccurrence.fromJson(item);
+          merged['${event.eventId}@${event.startsAt}'] = event;
+        }
+      } on TransportException {
+        // 老后端没有 today 接口就只用 list 的结果。
+      }
       if (!mounted) return;
       setState(() {
-        _events = list ?? const [];
+        _events = merged.values.toList();
       });
     } on TransportException catch (error) {
       if (!mounted) return;
@@ -107,25 +120,17 @@ class _ScheduleViewState extends State<ScheduleView> {
     return map;
   }
 
-  /// 时间轴的起止小时：只覆盖本周日程真正占用的范围。
-  /// 没有日程时返回 (0, 0)，由界面显示空态。
-  (int, int) _hourRange() {
-    int? from;
-    int? to;
+  /// 时间轴：本周所有日程的「开始时间」去重后排序。
+  /// 没有日程的时间不出现在轴上，不做连续小时。
+  List<int> _timeRows() {
+    final rows = <int>{};
     for (final event in _events.where(_inWeek)) {
       final start = DateTime.fromMillisecondsSinceEpoch(event.startsAt * 1000)
           .toLocal();
-      final end = DateTime.fromMillisecondsSinceEpoch(event.endsAt * 1000)
-          .toLocal();
-      final startMinutes = start.hour * 60 + start.minute;
-      final endMinutes = end.hour * 60 + end.minute;
-      final fromHour = startMinutes ~/ 60;
-      final toHour = ((endMinutes + 59) ~/ 60).clamp(0, 24);
-      if (from == null || fromHour < from) from = fromHour;
-      if (to == null || toHour > to) to = toHour;
+      rows.add(start.hour * 60 + start.minute);
     }
-    if (from == null || to == null) return (0, 0);
-    return (from, to > from ? to : from + 1);
+    final list = rows.toList()..sort();
+    return list;
   }
 
   void _shiftWeek(int delta) {
@@ -336,8 +341,8 @@ class _ScheduleViewState extends State<ScheduleView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final byDay = _byDay();
-    final (fromHour, toHour) = _hourRange();
-    final hasEvents = fromHour < toHour;
+    final rows = _timeRows();
+    final hasEvents = rows.isNotEmpty;
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
@@ -381,8 +386,7 @@ class _ScheduleViewState extends State<ScheduleView> {
                     _WeekTable(
                       weekStart: _weekStart,
                       byDay: byDay,
-                      fromHour: fromHour,
-                      toHour: toHour,
+                      rows: rows,
                       onDetails: _details,
                       onCancel: _cancel,
                     ),
@@ -413,16 +417,16 @@ class _WeekTable extends StatefulWidget {
   const _WeekTable({
     required this.weekStart,
     required this.byDay,
-    required this.fromHour,
-    required this.toHour,
+    required this.rows,
     required this.onDetails,
     required this.onCancel,
   });
 
   final DateTime weekStart;
   final Map<DateTime, List<EventOccurrence>> byDay;
-  final int fromHour;
-  final int toHour;
+
+  /// 时间轴：本周所有日程开始时间去重排序（分钟）。空档不出现。
+  final List<int> rows;
   final void Function(EventOccurrence) onDetails;
   final void Function(EventOccurrence) onCancel;
 
@@ -463,11 +467,9 @@ class _WeekTableState extends State<_WeekTable> {
     final today = DateTime(now.year, now.month, now.day);
     final index = days.indexWhere((day) => day == today);
     if (index < 0) return;
-    final dayWidth = (_hScroll.position.viewportDimension + 0.0) > 0
-        ? ((_hScroll.position.viewportDimension - _gutter) / 7).clamp(
-            112.0,
-            240.0,
-          )
+    final viewport = _hScroll.position.viewportDimension;
+    final dayWidth = viewport > 0
+        ? ((viewport - _gutter) / 7).clamp(112.0, 240.0)
         : 132.0;
     final target = index * dayWidth - 100;
     _hScroll.jumpTo(
@@ -475,12 +477,15 @@ class _WeekTableState extends State<_WeekTable> {
     );
   }
 
+  String _label(int minutes) =>
+      '${(minutes ~/ 60).toString().padLeft(2, '0')}:'
+      '${(minutes % 60).toString().padLeft(2, '0')}';
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final fromHour = widget.fromHour;
-    final toHour = widget.toHour;
-    final gridHeight = (toHour - fromHour) * _rowHeight;
+    final rows = widget.rows;
+    final gridHeight = rows.length * _rowHeight + 1;
     final days = [
       for (var index = 0; index < 7; index++)
         widget.weekStart.add(Duration(days: index)),
@@ -488,6 +493,9 @@ class _WeekTableState extends State<_WeekTable> {
     final now = DateTime.now();
     final todayKey = DateTime(now.year, now.month, now.day);
     final dayNames = ['一', '二', '三', '四', '五', '六', '日'];
+    final rowIndex = <int, int>{
+      for (var index = 0; index < rows.length; index++) rows[index]: index,
+    };
 
     return SizedBox(
       height: _headerHeight + 1 + gridHeight,
@@ -530,12 +538,12 @@ class _WeekTableState extends State<_WeekTable> {
                       height: gridHeight,
                       child: Stack(
                         children: [
-                          // 时间刻度与横线
-                          for (var hour = fromHour; hour < toHour; hour++) ...[
+                          // 时间刻度：只有日程真正开始的时刻
+                          for (var index = 0; index < rows.length; index++) ...[
                             Positioned(
                               left: _gutter,
                               right: 0,
-                              top: (hour - fromHour) * _rowHeight,
+                              top: index * _rowHeight,
                               height: 1,
                               child: ColoredBox(
                                 color: theme.colorScheme.outlineVariant
@@ -545,12 +553,9 @@ class _WeekTableState extends State<_WeekTable> {
                             Positioned(
                               left: 4,
                               width: _gutter - 12,
-                              top: ((hour - fromHour) * _rowHeight - 8).clamp(
-                                1.0,
-                                double.infinity,
-                              ),
+                              top: index * _rowHeight + 3,
                               child: Text(
-                                '${hour.toString().padLeft(2, '0')}:00',
+                                _label(rows[index]),
                                 textAlign: TextAlign.right,
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: theme.colorScheme.outline,
@@ -561,6 +566,16 @@ class _WeekTableState extends State<_WeekTable> {
                               ),
                             ),
                           ],
+                          // 底部分隔线
+                          Positioned(
+                            left: _gutter,
+                            right: 0,
+                            top: rows.length * _rowHeight,
+                            height: 1,
+                            child: ColoredBox(
+                              color: theme.colorScheme.outlineVariant,
+                            ),
+                          ),
                           // 今天底色 + 列分隔线
                           for (var index = 0; index < 7; index++)
                             Positioned(
@@ -586,11 +601,11 @@ class _WeekTableState extends State<_WeekTable> {
                                 ),
                               ),
                             ),
-                          // 日程块
+                          // 日程块：落在它开始时间对应的那一行
                           for (var index = 0; index < 7; index++)
                             for (final slot in _layout(
                               widget.byDay[days[index]] ?? const [],
-                              fromHour,
+                              rowIndex,
                             ))
                               Positioned(
                                 left:
@@ -608,37 +623,6 @@ class _WeekTableState extends State<_WeekTable> {
                                   onCancel: () => widget.onCancel(slot.event),
                                 ),
                               ),
-                          // 现在指示线
-                          if (days.contains(todayKey))
-                            Positioned(
-                              left: _gutter + (todayKey.weekday - 1) * dayWidth,
-                              top:
-                                  ((now.hour * 60 + now.minute) -
-                                      fromHour * 60) /
-                                  60 *
-                                  _rowHeight,
-                              width: dayWidth,
-                              child: IgnorePointer(
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 5,
-                                      height: 5,
-                                      decoration: BoxDecoration(
-                                        color: theme.colorScheme.error,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    Expanded(
-                                      child: Container(
-                                        height: 1.4,
-                                        color: theme.colorScheme.error,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
                         ],
                       ),
                     ),
@@ -652,67 +636,35 @@ class _WeekTableState extends State<_WeekTable> {
     );
   }
 
-  /// 同一天内按时间排布；重叠的条目分列并排。
-  List<_Slot> _layout(List<EventOccurrence> events, int fromHour) {
-    final items = [
-      for (final event in events)
-        (
-          event: event,
-          start: _minutesOf(event.startsAt),
-          end: _minutesOf(event.endsAt),
-        ),
-    ]..sort((a, b) => a.start.compareTo(b.start));
+  /// 同一天、同一开始时间的条目并排；不同时间各占一行。
+  List<_Slot> _layout(List<EventOccurrence> events, Map<int, int> rowIndex) {
+    final grouped = <int, List<EventOccurrence>>{};
+    for (final event in events) {
+      final start = DateTime.fromMillisecondsSinceEpoch(event.startsAt * 1000)
+          .toLocal();
+      final minutes = start.hour * 60 + start.minute;
+      if (!rowIndex.containsKey(minutes)) continue;
+      grouped.putIfAbsent(minutes, () => []).add(event);
+    }
 
     final slots = <_Slot>[];
-    var clusterStart = 0;
-    while (clusterStart < items.length) {
-      var clusterEnd = clusterStart;
-      var maxEnd = items[clusterStart].end;
-      while (clusterEnd + 1 < items.length &&
-          items[clusterEnd + 1].start < maxEnd) {
-        clusterEnd++;
-        if (items[clusterEnd].end > maxEnd) maxEnd = items[clusterEnd].end;
-      }
-      final cluster = items.sublist(clusterStart, clusterEnd + 1);
-      final lanes = <int>[];
-      final laneOf = <int>[];
-      for (final item in cluster) {
-        var lane = lanes.indexWhere((end) => end <= item.start);
-        if (lane < 0) {
-          lane = lanes.length;
-          lanes.add(0);
-        }
-        lanes[lane] = item.end;
-        laneOf.add(lane);
-      }
-      final laneCount = lanes.length;
-      for (var index = 0; index < cluster.length; index++) {
-        final item = cluster[index];
-        final startMin = item.start.clamp(fromHour * 60, 24 * 60);
-        final endMin = item.end.clamp(startMin + 20, 24 * 60);
+    for (final entry in grouped.entries) {
+      final row = rowIndex[entry.key]!;
+      final count = entry.value.length;
+      for (var index = 0; index < count; index++) {
         slots.add(
           _Slot(
-            event: item.event,
-            top: (startMin - fromHour * 60) / 60 * _rowHeight + 2,
-            height: ((endMin - startMin) / 60 * _rowHeight - 4).clamp(
-              26.0,
-              double.infinity,
-            ),
-            left: laneOf[index] / laneCount,
-            width: 1 / laneCount,
-            lane: laneOf[index],
+            event: entry.value[index],
+            top: row * _rowHeight + 2,
+            height: _rowHeight - 4,
+            left: index / count,
+            width: 1 / count,
+            lane: index,
           ),
         );
       }
-      clusterStart = clusterEnd + 1;
     }
     return slots;
-  }
-
-  static int _minutesOf(int unixSeconds) {
-    final at = DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000)
-        .toLocal();
-    return at.hour * 60 + at.minute;
   }
 }
 
