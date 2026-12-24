@@ -218,6 +218,7 @@ class AppController extends ChangeNotifier {
     _listenEvents();
     eventsOnline = isFfi;
     notifyListeners();
+    _backfillRecent();
   }
 
   /// 读本地存档：会话与身份。失败不影响连接。
@@ -441,6 +442,7 @@ class AppController extends ChangeNotifier {
 
   void selectConversation(String id) {
     _activeId = id;
+    _backfillRecent();
     for (final item in conversations) {
       if (item.id == id) {
         item.lastReadAt = DateTime.now().millisecondsSinceEpoch;
@@ -1031,6 +1033,31 @@ class AppController extends ChangeNotifier {
     _runSub = _transport
         ?.taskStream(taskId)
         .listen(applyRunEvent, onError: (Object _) {});
+  }
+
+  final _backfilled = <int>{};
+
+  /// 打开会话时，为最近的助手回合回放运行流（终态任务会推完即断）。
+  /// 这样重启/换设备后历史对话也能看到思考与工具。
+  @visibleForTesting
+  void backfillRun(int taskId) {
+    if (!taskStreamEnabled) return;
+    if (!_backfilled.add(taskId)) return;
+    _transport
+        ?.taskStream(taskId)
+        .listen(applyRunEvent, onError: (Object _) {});
+  }
+
+  void _backfillRecent() {
+    final assistantTurns = chat
+        .where((turn) => turn.role == ChatRole.assistant && turn.taskId != null)
+        .toList()
+        .reversed
+        .take(2);
+    for (final turn in assistantTurns) {
+      if (turn.thinking.isNotEmpty || turn.tools.isNotEmpty) continue;
+      backfillRun(turn.taskId!);
+    }
   }
 
   void _detachRunStream() {
