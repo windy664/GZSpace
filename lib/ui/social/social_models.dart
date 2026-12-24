@@ -10,6 +10,8 @@ class SocialMessage {
     required this.fromMe,
     required this.at,
     this.state = MessageState.read,
+    this.replyTo,
+    this.reaction,
   });
 
   final String id;
@@ -17,6 +19,12 @@ class SocialMessage {
   final bool fromMe;
   final DateTime at;
   MessageState state;
+
+  /// 引用回复的摘要（TG 的 reply）。
+  String? replyTo;
+
+  /// 表情回应（TG 的 reaction）。
+  String? reaction;
 }
 
 class SocialContact {

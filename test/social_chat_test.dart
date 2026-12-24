@@ -19,6 +19,7 @@ void main() {
 
     // 发送
     await tester.enterText(find.byType(TextField), '晚上一起自习？');
+    await tester.pump(const Duration(milliseconds: 50));
     await tester.tap(find.byIcon(Icons.send_rounded));
     await tester.pump(const Duration(milliseconds: 200));
     // 消息流 + 会话列表预览都会出现
@@ -26,9 +27,7 @@ void main() {
 
     // 1.2s 后出现「正在输入」
     await tester.pump(const Duration(milliseconds: 1300));
-    expect(find.byType(CircularProgressIndicator), findsNothing);
-    // 3 个呼吸点在 typing 指示器里（用 Opacity 包裹）
-    expect(find.byType(Opacity), findsWidgets);
+    expect(find.byKey(const ValueKey('social-typing')), findsOneWidget);
 
     // 2.4s 后收到演示回复
     await tester.pump(const Duration(milliseconds: 1300));
