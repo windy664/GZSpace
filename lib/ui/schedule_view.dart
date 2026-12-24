@@ -10,8 +10,9 @@ import 'app_menu.dart';
 /// 只接 `calendar.*`：课表、手建日程、学习通同步回来的条目都在这里，
 /// 前端不再单独画 jwxt 课表。
 ///
-/// 展示方式是「按天分组 + 按开始时间排序」的列表：不铺空时段，
-/// 有日程的那天才出现。下面附一段长期待办（演示数据）。
+/// 展示方式是「周 × 时间」表格：周一→周日横排，时间竖排；纵向只铺
+/// 当天真正有日程的时段（不铺 07:00–23:00 的空档），横向可左右滑动。
+/// 表格下面附一段长期待办（演示数据）。
 class ScheduleView extends StatefulWidget {
   const ScheduleView({super.key, required this.controller});
 
@@ -88,23 +89,43 @@ class _ScheduleViewState extends State<ScheduleView> {
         start.isBefore(_weekStart.add(const Duration(days: 7)));
   }
 
-  /// 只保留当前周的条目；按天分桶，每天内按开始时间排序。
-  /// 没有日程的日子不出现在结果里。
-  List<MapEntry<DateTime, List<EventOccurrence>>> _grouped() {
-    final map = <DateTime, List<EventOccurrence>>{};
+  /// 当前周的条目按天分桶，每天内按开始时间排序。
+  Map<DateTime, List<EventOccurrence>> _byDay() {
+    final map = <DateTime, List<EventOccurrence>>{
+      for (final day in _days) day: [],
+    };
     for (final event in _events) {
       if (!_inWeek(event)) continue;
       final start = DateTime.fromMillisecondsSinceEpoch(event.startsAt * 1000)
           .toLocal();
       final key = DateTime(start.year, start.month, start.day);
-      map.putIfAbsent(key, () => []).add(event);
+      map[key]?.add(event);
     }
-    final entries = map.entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-    for (final entry in entries) {
-      entry.value.sort((a, b) => a.startsAt.compareTo(b.startsAt));
+    for (final list in map.values) {
+      list.sort((a, b) => a.startsAt.compareTo(b.startsAt));
     }
-    return entries;
+    return map;
+  }
+
+  /// 时间轴的起止小时：只覆盖本周日程真正占用的范围。
+  /// 没有日程时返回 (0, 0)，由界面显示空态。
+  (int, int) _hourRange() {
+    int? from;
+    int? to;
+    for (final event in _events.where(_inWeek)) {
+      final start = DateTime.fromMillisecondsSinceEpoch(event.startsAt * 1000)
+          .toLocal();
+      final end = DateTime.fromMillisecondsSinceEpoch(event.endsAt * 1000)
+          .toLocal();
+      final startMinutes = start.hour * 60 + start.minute;
+      final endMinutes = end.hour * 60 + end.minute;
+      final fromHour = startMinutes ~/ 60;
+      final toHour = ((endMinutes + 59) ~/ 60).clamp(0, 24);
+      if (from == null || fromHour < from) from = fromHour;
+      if (to == null || toHour > to) to = toHour;
+    }
+    if (from == null || to == null) return (0, 0);
+    return (from, to > from ? to : from + 1);
   }
 
   void _shiftWeek(int delta) {
@@ -314,9 +335,9 @@ class _ScheduleViewState extends State<ScheduleView> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final days = _grouped();
-    final today = DateTime.now();
-    final todayKey = DateTime(today.year, today.month, today.day);
+    final byDay = _byDay();
+    final (fromHour, toHour) = _hourRange();
+    final hasEvents = fromHour < toHour;
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
@@ -351,26 +372,25 @@ class _ScheduleViewState extends State<ScheduleView> {
             child: RefreshIndicator(
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.only(bottom: 40),
                 children: [
-                  if (days.isEmpty)
+                  if (!hasEvents)
                     _EmptyHint(weekStart: _weekStart)
                   else
-                    for (final day in days) ...[
-                      _DayHeader(
-                        date: day.key,
-                        count: day.value.length,
-                        today: day.key == todayKey,
-                      ),
-                      for (final event in day.value)
-                        _EventRow(
-                          event: event,
-                          onTap: () => _details(event),
-                          onCancel: () => _cancel(event),
-                        ),
-                    ],
-                  const SizedBox(height: 28),
-                  const _TodoCard(),
+                    _WeekTable(
+                      weekStart: _weekStart,
+                      byDay: byDay,
+                      fromHour: fromHour,
+                      toHour: toHour,
+                      onDetails: _details,
+                      onCancel: _cancel,
+                    ),
+                  const SizedBox(height: 24),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 20),
+                    child: _TodoCard(),
+                  ),
                 ],
               ),
             ),
@@ -378,6 +398,524 @@ class _ScheduleViewState extends State<ScheduleView> {
         ],
       ),
     );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 周表格
+// ---------------------------------------------------------------------------
+
+const double _rowHeight = 52;
+const double _gutter = 58;
+const double _headerHeight = 50;
+
+class _WeekTable extends StatefulWidget {
+  const _WeekTable({
+    required this.weekStart,
+    required this.byDay,
+    required this.fromHour,
+    required this.toHour,
+    required this.onDetails,
+    required this.onCancel,
+  });
+
+  final DateTime weekStart;
+  final Map<DateTime, List<EventOccurrence>> byDay;
+  final int fromHour;
+  final int toHour;
+  final void Function(EventOccurrence) onDetails;
+  final void Function(EventOccurrence) onCancel;
+
+  @override
+  State<_WeekTable> createState() => _WeekTableState();
+}
+
+class _WeekTableState extends State<_WeekTable> {
+  final _hScroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToToday());
+  }
+
+  @override
+  void didUpdateWidget(covariant _WeekTable oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.weekStart != widget.weekStart) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToToday());
+    }
+  }
+
+  @override
+  void dispose() {
+    _hScroll.dispose();
+    super.dispose();
+  }
+
+  void _scrollToToday() {
+    if (!mounted || !_hScroll.hasClients) return;
+    final now = DateTime.now();
+    final days = [
+      for (var index = 0; index < 7; index++)
+        widget.weekStart.add(Duration(days: index)),
+    ];
+    final today = DateTime(now.year, now.month, now.day);
+    final index = days.indexWhere((day) => day == today);
+    if (index < 0) return;
+    final dayWidth = (_hScroll.position.viewportDimension + 0.0) > 0
+        ? ((_hScroll.position.viewportDimension - _gutter) / 7).clamp(
+            112.0,
+            240.0,
+          )
+        : 132.0;
+    final target = index * dayWidth - 100;
+    _hScroll.jumpTo(
+      target.clamp(0, _hScroll.position.maxScrollExtent).toDouble(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final fromHour = widget.fromHour;
+    final toHour = widget.toHour;
+    final gridHeight = (toHour - fromHour) * _rowHeight;
+    final days = [
+      for (var index = 0; index < 7; index++)
+        widget.weekStart.add(Duration(days: index)),
+    ];
+    final now = DateTime.now();
+    final todayKey = DateTime(now.year, now.month, now.day);
+    final dayNames = ['一', '二', '三', '四', '五', '六', '日'];
+
+    return SizedBox(
+      height: _headerHeight + 1 + gridHeight,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final dayWidth = ((constraints.maxWidth - _gutter) / 7).clamp(
+            112.0,
+            240.0,
+          );
+          final contentWidth = _gutter + dayWidth * 7;
+
+          return Scrollbar(
+            controller: _hScroll,
+            child: SingleChildScrollView(
+              controller: _hScroll,
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: contentWidth,
+                height: _headerHeight + 1 + gridHeight,
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: _headerHeight,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SizedBox(width: _gutter),
+                          for (var index = 0; index < 7; index++)
+                            _DayHeaderCell(
+                              width: dayWidth,
+                              name: dayNames[index],
+                              date: days[index],
+                              today: days[index] == todayKey,
+                            ),
+                        ],
+                      ),
+                    ),
+                    Divider(height: 1, color: theme.colorScheme.outlineVariant),
+                    SizedBox(
+                      height: gridHeight,
+                      child: Stack(
+                        children: [
+                          // 时间刻度与横线
+                          for (var hour = fromHour; hour < toHour; hour++) ...[
+                            Positioned(
+                              left: _gutter,
+                              right: 0,
+                              top: (hour - fromHour) * _rowHeight,
+                              height: 1,
+                              child: ColoredBox(
+                                color: theme.colorScheme.outlineVariant
+                                    .withValues(alpha: 0.7),
+                              ),
+                            ),
+                            Positioned(
+                              left: 4,
+                              width: _gutter - 12,
+                              top: ((hour - fromHour) * _rowHeight - 8).clamp(
+                                1.0,
+                                double.infinity,
+                              ),
+                              child: Text(
+                                '${hour.toString().padLeft(2, '0')}:00',
+                                textAlign: TextAlign.right,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.outline,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                          // 今天底色 + 列分隔线
+                          for (var index = 0; index < 7; index++)
+                            Positioned(
+                              left: _gutter + index * dayWidth,
+                              top: 0,
+                              width: dayWidth,
+                              height: gridHeight,
+                              child: IgnorePointer(
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: days[index] == todayKey
+                                        ? theme.colorScheme.primary.withValues(
+                                            alpha: 0.035,
+                                          )
+                                        : null,
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: theme.colorScheme.outlineVariant
+                                            .withValues(alpha: 0.6),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          // 日程块
+                          for (var index = 0; index < 7; index++)
+                            for (final slot in _layout(
+                              widget.byDay[days[index]] ?? const [],
+                              fromHour,
+                            ))
+                              Positioned(
+                                left:
+                                    _gutter +
+                                    index * dayWidth +
+                                    3 +
+                                    slot.left * (dayWidth - 8),
+                                top: slot.top,
+                                width: slot.width * (dayWidth - 8),
+                                height: slot.height,
+                                child: _GridEvent(
+                                  event: slot.event,
+                                  colorIndex: slot.lane,
+                                  onTap: () => widget.onDetails(slot.event),
+                                  onCancel: () => widget.onCancel(slot.event),
+                                ),
+                              ),
+                          // 现在指示线
+                          if (days.contains(todayKey))
+                            Positioned(
+                              left: _gutter + (todayKey.weekday - 1) * dayWidth,
+                              top:
+                                  ((now.hour * 60 + now.minute) -
+                                      fromHour * 60) /
+                                  60 *
+                                  _rowHeight,
+                              width: dayWidth,
+                              child: IgnorePointer(
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 5,
+                                      height: 5,
+                                      decoration: BoxDecoration(
+                                        color: theme.colorScheme.error,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Container(
+                                        height: 1.4,
+                                        color: theme.colorScheme.error,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// 同一天内按时间排布；重叠的条目分列并排。
+  List<_Slot> _layout(List<EventOccurrence> events, int fromHour) {
+    final items = [
+      for (final event in events)
+        (
+          event: event,
+          start: _minutesOf(event.startsAt),
+          end: _minutesOf(event.endsAt),
+        ),
+    ]..sort((a, b) => a.start.compareTo(b.start));
+
+    final slots = <_Slot>[];
+    var clusterStart = 0;
+    while (clusterStart < items.length) {
+      var clusterEnd = clusterStart;
+      var maxEnd = items[clusterStart].end;
+      while (clusterEnd + 1 < items.length &&
+          items[clusterEnd + 1].start < maxEnd) {
+        clusterEnd++;
+        if (items[clusterEnd].end > maxEnd) maxEnd = items[clusterEnd].end;
+      }
+      final cluster = items.sublist(clusterStart, clusterEnd + 1);
+      final lanes = <int>[];
+      final laneOf = <int>[];
+      for (final item in cluster) {
+        var lane = lanes.indexWhere((end) => end <= item.start);
+        if (lane < 0) {
+          lane = lanes.length;
+          lanes.add(0);
+        }
+        lanes[lane] = item.end;
+        laneOf.add(lane);
+      }
+      final laneCount = lanes.length;
+      for (var index = 0; index < cluster.length; index++) {
+        final item = cluster[index];
+        final startMin = item.start.clamp(fromHour * 60, 24 * 60);
+        final endMin = item.end.clamp(startMin + 20, 24 * 60);
+        slots.add(
+          _Slot(
+            event: item.event,
+            top: (startMin - fromHour * 60) / 60 * _rowHeight + 2,
+            height: ((endMin - startMin) / 60 * _rowHeight - 4).clamp(
+              26.0,
+              double.infinity,
+            ),
+            left: laneOf[index] / laneCount,
+            width: 1 / laneCount,
+            lane: laneOf[index],
+          ),
+        );
+      }
+      clusterStart = clusterEnd + 1;
+    }
+    return slots;
+  }
+
+  static int _minutesOf(int unixSeconds) {
+    final at = DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000)
+        .toLocal();
+    return at.hour * 60 + at.minute;
+  }
+}
+
+class _Slot {
+  const _Slot({
+    required this.event,
+    required this.top,
+    required this.height,
+    required this.left,
+    required this.width,
+    required this.lane,
+  });
+
+  final EventOccurrence event;
+  final double top;
+  final double height;
+  final double left;
+  final double width;
+  final int lane;
+}
+
+class _DayHeaderCell extends StatelessWidget {
+  const _DayHeaderCell({
+    required this.width,
+    required this.name,
+    required this.date,
+    required this.today,
+  });
+
+  final double width;
+  final String name;
+  final DateTime date;
+  final bool today;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: width,
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          decoration: BoxDecoration(
+            color: today
+                ? theme.colorScheme.primary
+                : theme.colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                '周$name',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: today
+                      ? theme.colorScheme.onPrimary
+                      : theme.colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(width: 5),
+              Text(
+                '${date.day}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: today
+                      ? theme.colorScheme.onPrimary.withValues(alpha: 0.8)
+                      : theme.colorScheme.outline,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GridEvent extends StatefulWidget {
+  const _GridEvent({
+    required this.event,
+    required this.colorIndex,
+    required this.onTap,
+    required this.onCancel,
+  });
+
+  final EventOccurrence event;
+  final int colorIndex;
+  final VoidCallback onTap;
+  final VoidCallback onCancel;
+
+  @override
+  State<_GridEvent> createState() => _GridEventState();
+}
+
+class _GridEventState extends State<_GridEvent> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final event = widget.event;
+    final start = DateTime.fromMillisecondsSinceEpoch(event.startsAt * 1000)
+        .toLocal();
+    final palette = [
+      theme.colorScheme.primary,
+      theme.colorScheme.tertiary,
+      theme.colorScheme.secondary,
+      theme.colorScheme.error,
+    ];
+    final accent = palette[widget.colorIndex % palette.length];
+    String two(int value) => value.toString().padLeft(2, '0');
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = constraints.maxHeight < 44;
+            Widget timeLabel() => Text(
+              '${two(start.hour)}:${two(start.minute)}',
+              maxLines: 1,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: accent,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            );
+            Widget title({int maxLines = 4}) => Text(
+              event.title,
+              maxLines: maxLines,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurface,
+                height: 1.25,
+                fontWeight: FontWeight.w500,
+              ),
+            );
+
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              decoration: BoxDecoration(
+                color: Color.alphaBlend(
+                  accent.withValues(alpha: _hover ? 0.26 : 0.17),
+                  theme.colorScheme.surface,
+                ),
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: accent.withValues(alpha: 0.35)),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(7),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 左侧色条：区分不同日程
+                    ColoredBox(color: accent, child: const SizedBox(width: 3)),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(0, 4, 6, 4),
+                        child: compact
+                            ? Row(
+                                children: [
+                                  timeLabel(),
+                                  const SizedBox(width: 5),
+                                  Expanded(child: title(maxLines: 1)),
+                                ],
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  timeLabel(),
+                                  const SizedBox(height: 1),
+                                  Flexible(child: title()),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _menu(BuildContext context, Offset position) async {
+    await showAppMenu(context, position, [
+      AppMenuEntry(
+        label: '取消日程',
+        icon: Icons.event_busy_outlined,
+        danger: true,
+        onSelected: widget.onCancel,
+      ),
+    ]);
   }
 }
 
@@ -390,7 +928,7 @@ class _EmptyHint extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      margin: const EdgeInsets.only(top: 24, bottom: 8),
+      margin: const EdgeInsets.fromLTRB(20, 24, 20, 8),
       padding: const EdgeInsets.symmetric(vertical: 22),
       alignment: Alignment.center,
       decoration: BoxDecoration(
@@ -422,179 +960,6 @@ class _EmptyHint extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class _DayHeader extends StatelessWidget {
-  const _DayHeader({
-    required this.date,
-    required this.count,
-    required this.today,
-  });
-
-  final DateTime date;
-  final int count;
-  final bool today;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
-    String two(int value) => value.toString().padLeft(2, '0');
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 18, 0, 6),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: today
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(7),
-            ),
-            child: Text(
-              today ? '今天' : '周${weekdays[date.weekday - 1]}',
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: today
-                    ? theme.colorScheme.onPrimary
-                    : theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            '${two(date.month)}-${two(date.day)}',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.outline,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          const Spacer(),
-          Text(
-            '$count',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.outline,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EventRow extends StatefulWidget {
-  const _EventRow({
-    required this.event,
-    required this.onTap,
-    required this.onCancel,
-  });
-
-  final EventOccurrence event;
-  final VoidCallback onTap;
-  final VoidCallback onCancel;
-
-  @override
-  State<_EventRow> createState() => _EventRowState();
-}
-
-class _EventRowState extends State<_EventRow> {
-  bool _hover = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final event = widget.event;
-    final start = DateTime.fromMillisecondsSinceEpoch(event.startsAt * 1000)
-        .toLocal();
-    String two(int value) => value.toString().padLeft(2, '0');
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          margin: const EdgeInsets.only(bottom: 6),
-          decoration: BoxDecoration(
-            color: _hover
-                ? theme.colorScheme.surfaceContainerHigh
-                : theme.colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: theme.colorScheme.outlineVariant),
-          ),
-          child: Row(
-            children: [
-              const SizedBox(width: 2),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 10, 6, 10),
-                child: SizedBox(
-                  width: 44,
-                  child: Text(
-                    '${two(start.hour)}:${two(start.minute)}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ),
-              Container(
-                width: 2,
-                height: 32,
-                color: theme.colorScheme.primary.withValues(alpha: 0.55),
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 9, 12, 9),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        event.title,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      if ((event.location ?? '').isNotEmpty ||
-                          event.recurring) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          [
-                            if ((event.location ?? '').isNotEmpty)
-                              event.location!,
-                            if (event.recurring) '每周重复',
-                          ].join(' · '),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.outline,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _menu(BuildContext context, Offset position) async {
-    await showAppMenu(context, position, [
-      AppMenuEntry(
-        label: '取消日程',
-        icon: Icons.event_busy_outlined,
-        danger: true,
-        onSelected: widget.onCancel,
-      ),
-    ]);
   }
 }
 

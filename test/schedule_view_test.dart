@@ -97,13 +97,16 @@ void main() {
     final late = tester.getTopLeft(find.text('组会')).dy;
     expect(early, lessThan(late));
 
-    // 时间只出现一次（没有预览里的 07:00 之类空档）
-    expect(find.text('09:00'), findsOneWidget);
-    expect(find.text('14:00'), findsOneWidget);
+    // 时间轴只覆盖 08:00–15:00（最早开始 → 最晚结束）
+    expect(find.text('08:00'), findsNWidgets(2));
+    expect(find.text('09:00'), findsNWidgets(2)); // 刻度 + 块内
+    expect(find.text('14:00'), findsNWidgets(2));
+    expect(find.text('07:00'), findsNothing);
+    expect(find.text('20:00'), findsNothing);
     // 结束时间不显示
-    expect(find.textContaining('10:00'), findsNothing);
-    // 地点仍然显示
-    expect(find.textContaining('线上'), findsOneWidget);
+    expect(find.textContaining('结束'), findsNothing);
+    // 地点只在详情里，表格块不显示
+    expect(find.textContaining('线上'), findsNothing);
   });
 
   testWidgets('点日程看详情，右键可取消', (tester) async {
