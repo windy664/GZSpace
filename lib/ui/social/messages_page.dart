@@ -153,7 +153,7 @@ class _MessagesPageState extends State<MessagesPage> {
     if (!mounted) return;
     _poll = Timer.periodic(
       const Duration(seconds: 8),
-      (_) => _loadHistory(silent: true),
+      (_) => _loadHistory(silent: true, recentOnly: true),
     );
   }
 
@@ -193,7 +193,10 @@ class _MessagesPageState extends State<MessagesPage> {
     }
   }
 
-  Future<void> _loadHistory({bool silent = false}) async {
+  Future<void> _loadHistory({
+    bool silent = false,
+    bool recentOnly = false,
+  }) async {
     final transport = widget.controller.transport;
     final platform = _platform;
     final conversation = _current;
@@ -201,10 +204,11 @@ class _MessagesPageState extends State<MessagesPage> {
     if (!platform.capabilities.history) return;
     if (!silent) setState(() => _loadingHistory = true);
     try {
+      // 轮询窗口收窄到 1 天，避免每次拉满 7 天；首屏仍用 7 天。
       final raw = await transport.call('messages.history', {
         'platform': platform.id,
         'conversation_id': conversation.id,
-        'days': 7,
+        'days': recentOnly ? 1 : 7,
         'limit': 100,
       });
       final incoming = [
@@ -273,6 +277,7 @@ class _MessagesPageState extends State<MessagesPage> {
         transport == null ||
         platform == null ||
         conversation == null ||
+        conversation.disabled ||
         !platform.capabilities.sendText) {
       return;
     }
@@ -283,25 +288,24 @@ class _MessagesPageState extends State<MessagesPage> {
         'conversation_id': conversation.id,
         'text': text,
       });
-      if (result is Map) {
-        final sender = result['sender_id'];
-        if (sender is String && sender.isNotEmpty) {
+      // 后端直接返回 ConversationMessage；兼容误包一层 message 的旧形状。
+      final payload = _asMessageMap(result);
+      if (payload != null) {
+        final sender = '${payload['sender_id'] ?? ''}';
+        if (sender.isNotEmpty) {
           _selfIds[platform.id] = sender;
         }
-        final message = result['message'];
-        if (message is Map<String, dynamic>) {
-          final sent = MsgMessage.fromJson(message);
-          if (sent.id.isNotEmpty) {
-            setState(() {
-              _messages = [..._messages, sent]
-                ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
-            });
-          }
+        final sent = MsgMessage.fromJson(payload);
+        if (sent.id.isNotEmpty) {
+          setState(() {
+            _messages = [..._messages, sent]
+              ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
+          });
         }
       }
       if (!mounted) return;
       _input.clear();
-      await _loadHistory(silent: true);
+      await _loadHistory(silent: true, recentOnly: true);
       _scrollToBottom();
     } on TransportException catch (error) {
       if (!mounted) return;
@@ -309,6 +313,21 @@ class _MessagesPageState extends State<MessagesPage> {
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  /// 把 send 响应当成消息 DTO：顶层就是消息，或包在 `message` 里。
+  Map<String, dynamic>? _asMessageMap(dynamic result) {
+    if (result is! Map) return null;
+    final map = Map<String, dynamic>.from(result);
+    final nested = map['message'];
+    if (nested is Map) {
+      return Map<String, dynamic>.from(nested);
+    }
+    if (map.containsKey('id') &&
+        (map.containsKey('text') || map.containsKey('kind'))) {
+      return map;
+    }
+    return null;
   }
 
   Future<void> _recall(MsgMessage message) async {
@@ -360,11 +379,22 @@ class _MessagesPageState extends State<MessagesPage> {
         case 'create':
           final name = await _prompt('新建群聊', '群名称');
           if (name == null) return;
-          await transport.call('messages.create', {
+          final created = await transport.call('messages.create', {
             'platform': platform.id,
             'name': name,
           });
           await _loadConversations();
+          if (created is Map) {
+            final id = '${created['id'] ?? ''}';
+            if (id.isNotEmpty) {
+              for (final item in _conversations) {
+                if (item.id == id) {
+                  await _open(item);
+                  break;
+                }
+              }
+            }
+          }
         case 'rename':
           if (conversation == null) return;
           final name = await _prompt(
@@ -1001,7 +1031,7 @@ class _ThreadPane extends StatelessWidget {
               ),
             ),
           ),
-        if (caps.sendText)
+        if (caps.sendText && !conversation.disabled)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: Row(

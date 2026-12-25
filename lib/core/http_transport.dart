@@ -67,6 +67,7 @@ class HttpTransport implements Ru41Transport {
     String method,
     Uri uri, {
     Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 10),
   }) async {
     final request = http.Request(method, uri)..headers.addAll(_headers);
     if (body != null) {
@@ -76,11 +77,9 @@ class HttpTransport implements Ru41Transport {
     final http.Response response;
     try {
       // 没有超时的 HTTP 请求会让启动卡在转圈上（实测）。
-      final streamed = await _client
-          .send(request)
-          .timeout(const Duration(seconds: 10));
-      response = await http.Response.fromStream(streamed)
-          .timeout(const Duration(seconds: 10));
+      // 消息收发要打上游 IM，比本地 CRUD 慢，调用方可加长 timeout。
+      final streamed = await _client.send(request).timeout(timeout);
+      response = await http.Response.fromStream(streamed).timeout(timeout);
     } on TransportException {
       rethrow;
     } catch (error) {
@@ -136,6 +135,7 @@ class HttpTransport implements Ru41Transport {
           '/api/v1/messages/${Uri.encodeComponent('${p['platform']}')}'
           '/conversations',
         ),
+        timeout: const Duration(seconds: 30),
       ),
       'messages.create' => _send(
         'POST',
@@ -144,10 +144,12 @@ class HttpTransport implements Ru41Transport {
           '/conversations',
         ),
         body: {if (p['name'] != null) 'name': p['name']},
+        timeout: const Duration(seconds: 30),
       ),
       'messages.members' => _send(
         'GET',
         _uri(_conversationPath(p, '/members')),
+        timeout: const Duration(seconds: 30),
       ),
       'messages.history' => _send(
         'GET',
@@ -155,11 +157,13 @@ class HttpTransport implements Ru41Transport {
           if (p['days'] != null) 'days': '${p['days']}',
           if (p['limit'] != null) 'limit': '${p['limit']}',
         }),
+        timeout: const Duration(seconds: 30),
       ),
       'messages.send' => _send(
         'POST',
         _uri(_conversationPath(p, '/messages')),
         body: {if (p['text'] != null) 'text': p['text']},
+        timeout: const Duration(seconds: 30),
       ),
       'messages.recall' => _send(
         'POST',
@@ -169,25 +173,30 @@ class HttpTransport implements Ru41Transport {
             '/messages/${Uri.encodeComponent('${p['message_id']}')}/recall',
           ),
         ),
+        timeout: const Duration(seconds: 30),
       ),
       'messages.rename' => _send(
         'POST',
         _uri(_conversationPath(p, '/rename')),
         body: {if (p['name'] != null) 'name': p['name']},
+        timeout: const Duration(seconds: 30),
       ),
       'messages.dissolve' => _send(
         'POST',
         _uri(_conversationPath(p, '/dissolve')),
+        timeout: const Duration(seconds: 30),
       ),
       'messages.addMembers' => _send(
         'POST',
         _uri(_conversationPath(p, '/members/add')),
         body: {if (p['member_ids'] != null) 'member_ids': p['member_ids']},
+        timeout: const Duration(seconds: 30),
       ),
       'messages.removeMember' => _send(
         'POST',
         _uri(_conversationPath(p, '/members/remove')),
         body: {if (p['member_id'] != null) 'member_id': p['member_id']},
+        timeout: const Duration(seconds: 30),
       ),
       'affairs.tabs' => _send('GET', _uri('/api/v1/affairs/tabs')),
       'affairs.list' => _send(

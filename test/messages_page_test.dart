@@ -82,23 +82,21 @@ class _Messages implements Ru41Transport {
           },
         ];
       case 'messages.send':
+        // 与后端一致：直接返回 ConversationMessage。
         final text = '${params?['text']}';
         sent.add(text);
         return {
+          'platform': 'chaoxing',
+          'id': 's1',
+          'conversation_id': 'c1',
           'sender_id': 'me',
-          'message': {
-            'platform': 'chaoxing',
-            'id': 's1',
-            'conversation_id': 'c1',
-            'sender_id': 'me',
-            'sender_name': '我',
-            'timestamp': 1798124425000,
-            'text': text,
-            'kind': 'text',
-          },
+          'sender_name': '我',
+          'timestamp': 1798124425000,
+          'text': text,
+          'kind': 'text',
         };
       case 'messages.recall':
-        return {'ok': true};
+        return {'success': true};
     }
     return const {};
   }
