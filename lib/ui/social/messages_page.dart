@@ -1520,9 +1520,6 @@ class _ThreadPaneState extends State<_ThreadPane> {
                           final previous = index == 1
                               ? null
                               : messages[index - 2];
-                          final next = index < messages.length
-                              ? messages[index]
-                              : null;
                           final showDate =
                               previous == null ||
                               !_sameDay(previous.at, message.at);
@@ -1532,19 +1529,15 @@ class _ThreadPaneState extends State<_ThreadPane> {
                               previous.senderId == message.senderId &&
                               message.timestampMs - previous.timestampMs <
                                   120000;
-                          // TG：连续同发送者只在最后一条旁显示头像。
-                          final sameAsNext =
-                              next != null &&
-                              next.senderId == message.senderId &&
-                              next.timestampMs - message.timestampMs < 120000;
                           final name = message.senderName.isNotEmpty
                               ? message.senderName
                               : names[message.senderId] ?? '';
                           final showTail =
                               previous == null ||
                               widget.isMine(previous) != mine;
+                          // TG：连续同发送者只在第一条旁、贴气泡左上角显示头像。
                           final showAvatar =
-                              !mine && conversation.isGroup && !sameAsNext;
+                              !mine && conversation.isGroup && !sameSender;
                           return Column(
                             key: ValueKey(message.id),
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1906,20 +1899,24 @@ class _Bubble extends StatelessWidget {
       ],
     );
 
-    // TG：群聊对方消息左侧带头像；单聊/自己不带头像。
+    // TG：群聊对方消息左侧带头像（贴气泡左上角）；单聊/自己不带头像。
     final body = reserveAvatarSlot
         ? Row(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
                 width: avatarSize,
                 height: avatarSize,
                 child: showAvatar
-                    ? _PersonAvatar(
-                        name: sender.isNotEmpty ? sender : '?',
-                        url: avatarUrl,
-                        size: avatarSize,
+                    ? Padding(
+                        // 略下移对齐气泡顶圆角，视觉贴在左上角。
+                        padding: const EdgeInsets.only(top: 2),
+                        child: _PersonAvatar(
+                          name: sender.isNotEmpty ? sender : '?',
+                          url: avatarUrl,
+                          size: avatarSize,
+                        ),
                       )
                     : null,
               ),
