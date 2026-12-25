@@ -75,11 +75,20 @@ class _HomePageState extends State<HomePage> {
       builder: (context, _) {
         final today = controller.todos?.today.length ?? 0;
         final pages = <Widget>[
-          ChatView(controller: controller),
-          MessagesPage(controller: controller),
-          ScheduleView(controller: controller),
-          AffairsPage(controller: controller),
-          const KnowledgePage(),
+          ChatView(key: const ValueKey('page-chat'), controller: controller),
+          MessagesPage(
+            key: const ValueKey('page-messages'),
+            controller: controller,
+          ),
+          ScheduleView(
+            key: const ValueKey('page-schedule'),
+            controller: controller,
+          ),
+          AffairsPage(
+            key: const ValueKey('page-affairs'),
+            controller: controller,
+          ),
+          const KnowledgePage(key: ValueKey('page-knowledge')),
         ];
 
         final body = LayoutBuilder(

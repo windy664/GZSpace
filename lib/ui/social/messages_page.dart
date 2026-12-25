@@ -94,7 +94,17 @@ class _MessagesPageState extends State<MessagesPage> {
   @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_onControllerChanged);
     unawaited(_bootstrap());
+  }
+
+  void _onControllerChanged() {
+    // 首页比连接更早挂上聊天页时，transport 晚到要补拉一次。
+    if (!mounted) return;
+    if (widget.controller.transport == null) return;
+    if (_platforms.isNotEmpty && _conversations.isNotEmpty) return;
+    if (_loadingPlatforms || _loadingConversations) return;
+    unawaited(_loadPlatforms());
   }
 
   Future<void> _bootstrap() async {
@@ -166,6 +176,8 @@ class _MessagesPageState extends State<MessagesPage> {
   }
 
   void _persistDisk() {
+    // 绝不把「空会话表」写盘，避免一次上游 500 把本地缓存冲掉。
+    if (_conversations.isEmpty) return;
     _disk.scheduleSave(
       MessagesCacheSnapshot(
         platforms: _platforms,
@@ -198,6 +210,7 @@ class _MessagesPageState extends State<MessagesPage> {
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _poll?.cancel();
     _persistDisk();
     _disk.dispose();
@@ -274,41 +287,54 @@ class _MessagesPageState extends State<MessagesPage> {
   Future<void> _loadAllConversations() async {
     final transport = widget.controller.transport;
     if (transport == null || _platforms.isEmpty) return;
-    if (!_hydratedFromDisk) {
+    if (!_hydratedFromDisk && _conversations.isEmpty) {
       setState(() {
         _loadingConversations = true;
         _error = null;
       });
     }
     try {
-      final results = await Future.wait([
+      // 按平台单独拉：一个平台 500 不能让整表变空。
+      final list = <MessageConversation>[];
+      final errors = <String>[];
+      await Future.wait([
         for (final platform in _platforms)
-          transport.call('messages.conversations', {'platform': platform.id}),
+          () async {
+            try {
+              final raw = await transport.call('messages.conversations', {
+                'platform': platform.id,
+              });
+              for (final item in (raw as List?) ?? const []) {
+                if (item is! Map) continue;
+                final conv = MessageConversation.fromJson(
+                  Map<String, dynamic>.from(item),
+                );
+                list.add(
+                  conv.platform.isEmpty
+                      ? MessageConversation(
+                          platform: platform.id,
+                          id: conv.id,
+                          nativeId: conv.nativeId,
+                          name: conv.name,
+                          avatar: conv.avatar,
+                          kind: conv.kind,
+                          memberCount: conv.memberCount,
+                          disabled: conv.disabled,
+                        )
+                      : conv,
+                );
+              }
+            } on TransportException catch (error) {
+              errors.add('${platform.name}: ${_describe(error)}');
+            }
+          }(),
       ]);
       if (!mounted) return;
-      final list = <MessageConversation>[];
-      for (var i = 0; i < _platforms.length; i++) {
-        final raw = results[i];
-        final platformId = _platforms[i].id;
-        for (final item in (raw as List?) ?? const []) {
-          if (item is! Map<String, dynamic>) continue;
-          final conv = MessageConversation.fromJson(item);
-          // 后端偶发漏 platform 字段时用请求平台补上。
-          list.add(
-            conv.platform.isEmpty
-                ? MessageConversation(
-                    platform: platformId,
-                    id: conv.id,
-                    nativeId: conv.nativeId,
-                    name: conv.name,
-                    avatar: conv.avatar,
-                    kind: conv.kind,
-                    memberCount: conv.memberCount,
-                    disabled: conv.disabled,
-                  )
-                : conv,
-          );
+      if (list.isEmpty) {
+        if (_conversations.isEmpty && errors.isNotEmpty) {
+          setState(() => _error = errors.join('；'));
         }
+        return;
       }
       final prevPlatform = _current?.platform;
       final prevId = _current?.id;
@@ -324,6 +350,7 @@ class _MessagesPageState extends State<MessagesPage> {
       setState(() {
         _conversations = list;
         _current = next;
+        _error = errors.isEmpty ? null : errors.join('；');
         _sortConversations();
       });
       // 先打开当前会话，预取放到首帧之后，避免进页抢主线程/带宽。
@@ -343,7 +370,7 @@ class _MessagesPageState extends State<MessagesPage> {
       _persistDisk();
     } on TransportException catch (error) {
       if (!mounted) return;
-      if (!_hydratedFromDisk) setState(() => _error = _describe(error));
+      if (_conversations.isEmpty) setState(() => _error = _describe(error));
     } finally {
       if (mounted) setState(() => _loadingConversations = false);
     }

@@ -11,6 +11,7 @@ class _Messages implements Ru41Transport {
   final calls = <String, List<Map<String, dynamic>?>>{};
   final sent = <String>[];
   final historyCalls = <Map<String, dynamic>?>[];
+  bool failZhihuishuConversations = false;
 
   @override
   String get label => 'messages';
@@ -46,6 +47,13 @@ class _Messages implements Ru41Transport {
         ];
       case 'messages.conversations':
         if (params?['platform'] == 'zhihuishu') {
+          if (failZhihuishuConversations) {
+            throw const TransportException(
+              'internal',
+              'zhihuishu down',
+              retryable: false,
+            );
+          }
           return [
             {
               'platform': 'zhihuishu',
@@ -223,6 +231,26 @@ void main() {
     expect(find.byTooltip('新建群聊'), findsOneWidget);
     expect(find.text('测试群'), findsWidgets);
     expect(find.text('智慧树群'), findsWidgets);
+  });
+
+  testWidgets('智慧树会话失败时学习通列表仍可用', (tester) async {
+    tester.view.physicalSize = const Size(1300, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final transport = _Messages()..failZhihuishuConversations = true;
+    final controller = AppController(transport);
+    addTearDown(controller.dispose);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+    await tester.pumpWidget(
+      MaterialApp(home: MessagesPage(controller: controller)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(find.text('测试群'), findsWidgets);
+    expect(find.text('智慧树群'), findsNothing);
   });
 
   testWidgets('按最新消息时间排序：测试群在智慧树群之上', (tester) async {
