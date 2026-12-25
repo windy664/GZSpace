@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_controller.dart';
 import '../../core/transport.dart';
 import '../../platform/web_page.dart';
+import 'affair_form_page.dart';
 
 /// 办事：ehall 事务中心的原生卡片视图（演示数据）。
 ///
@@ -51,12 +52,20 @@ class _AffairsPageState extends State<AffairsPage> {
   String _query = '';
   bool _live = false;
   String? _notice;
+  bool _launching = false;
+  bool _loadingTab = false;
 
-  static const _tabs = [
-    ('all', '全部'),
-    ('bsdt', '办事大厅'),
-    ('yyzx', '应用中心'),
-    ('xgsw', '学工事务'),
+  /// 每个页签的卡片缓存（按后端 tab 过滤，保证计数与后端一致）。
+  final _cache = <String, List<AffairCard>>{};
+
+  /// 每个页签后端给的总数（含未加载页签）。
+  final _totals = <String, int>{};
+
+  /// 后端页签（不含「全部」）；失败时用固定三项兜底。
+  List<({String id, String name})> _tabs = const [
+    (id: 'bsdt', name: '办事大厅'),
+    (id: 'yyzx', name: '应用中心'),
+    (id: 'xgsw', name: '学工事务'),
   ];
 
   @override
@@ -68,17 +77,85 @@ class _AffairsPageState extends State<AffairsPage> {
   Future<void> _load() async {
     final transport = widget.controller.transport;
     if (transport == null) return;
+    // 先拿页签（失败就沿用兜底），再拉全量卡片。
     try {
-      final result = await transport.call('affairs.list', {'limit': 500});
-      final list = (result as List?) ?? const [];
+      final raw = await transport.call('affairs.tabs');
+      final list = (raw as List?) ?? const [];
+      final tabs = <({String id, String name})>[];
+      for (final item in list.whereType<Map<String, dynamic>>()) {
+        final id = item['id'] as String?;
+        final name = item['name'] as String?;
+        if (id == null || name == null || id.isEmpty) continue;
+        tabs.add((id: id, name: name));
+      }
+      if (tabs.isNotEmpty && mounted) {
+        setState(() => _tabs = tabs);
+      }
+    } on TransportException {
+      // 页签接口不可用：用固定三项，不影响列表。
+    }
+
+    await _loadTab('all');
+    await _loadTotals();
+  }
+
+  /// 只拉每个页签的总数（size=1），让页签上的计数与后端一致。
+  Future<void> _loadTotals() async {
+    final transport = widget.controller.transport;
+    if (transport == null) return;
+    final tabs = _tabs.map((tab) => tab.id).toList();
+    final results = await Future.wait([
+      for (final tab in tabs)
+        transport
+            .call('affairs.list', {'tab': tab, 'page': 1, 'size': 1})
+            .then<Object?>((value) => value)
+            .catchError((Object _) => null),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      for (var index = 0; index < tabs.length; index++) {
+        final value = results[index];
+        if (value is Map<String, dynamic>) {
+          final total = (value['total'] as num?)?.toInt();
+          if (total != null) _totals[tabs[index]] = total;
+        }
+      }
+    });
+  }
+
+  /// 按页签拉卡片（后端过滤，计数与后端一致）；成功后缓存。
+  Future<void> _loadTab(String tab) async {
+    final transport = widget.controller.transport;
+    if (transport == null) return;
+    final cached = _cache[tab];
+    if (cached != null) {
+      if (mounted) setState(() => _cards = cached);
+      return;
+    }
+    if (mounted) setState(() => _loadingTab = true);
+    try {
+      final result = await transport.call('affairs.list', {
+        if (tab != 'all') 'tab': tab,
+        'page': 1,
+        'size': 500,
+        'limit': 500,
+      });
+      final raw = result is Map<String, dynamic> ? result['items'] : result;
+      final list = (raw as List?) ?? const [];
+      final total = result is Map<String, dynamic>
+          ? (result['total'] as num?)?.toInt()
+          : null;
+      final cards = list
+          .whereType<Map<String, dynamic>>()
+          .map(_fromJson)
+          .whereType<AffairCard>()
+          .toList();
       if (!mounted) return;
-      if (list.isEmpty) return;
+      if (cards.isEmpty) return;
+      _cache[tab] = cards;
+      _totals[tab] = total ?? cards.length;
       setState(() {
-        _cards = list
-            .whereType<Map<String, dynamic>>()
-            .map(_fromJson)
-            .whereType<AffairCard>()
-            .toList();
+        _cards = cards;
         _live = true;
         _notice = null;
       });
@@ -89,7 +166,15 @@ class _AffairsPageState extends State<AffairsPage> {
         _live = false;
         _notice = null;
       });
+    } finally {
+      if (mounted) setState(() => _loadingTab = false);
     }
+  }
+
+  void _selectTab(String tab) {
+    if (_tab == tab) return;
+    setState(() => _tab = tab);
+    _loadTab(tab);
   }
 
   AffairCard? _fromJson(Map<String, dynamic> json) {
@@ -111,7 +196,7 @@ class _AffairsPageState extends State<AffairsPage> {
   List<AffairCard> get _visible {
     final query = _query.trim();
     return _cards.where((card) {
-      if (_tab != 'all' && card.tab != _tab) return false;
+      if (!_live && _tab != 'all' && card.tab != _tab) return false;
       if (query.isEmpty) return true;
       return card.name.contains(query) ||
           card.department.contains(query) ||
@@ -161,6 +246,7 @@ class _AffairsPageState extends State<AffairsPage> {
       ),
       body: Column(
         children: [
+          if (_loadingTab) const LinearProgressIndicator(minHeight: 2),
           if (_notice != null)
             Container(
               width: double.infinity,
@@ -211,14 +297,19 @@ class _AffairsPageState extends State<AffairsPage> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
               children: [
-                for (final (id, label) in _tabs) ...[
+                for (final tab in [
+                  (id: 'all', name: '全部'),
+                  for (final item in _tabs) (id: item.id, name: item.name),
+                ]) ...[
                   _TabChip(
-                    label: label,
-                    count: id == 'all'
+                    label: tab.name,
+                    count: _live
+                        ? (_totals[tab.id] ?? 0)
+                        : tab.id == 'all'
                         ? _cards.length
-                        : _cards.where((card) => card.tab == id).length,
-                    selected: _tab == id,
-                    onTap: () => setState(() => _tab = id),
+                        : _cards.where((card) => card.tab == tab.id).length,
+                    selected: _tab == tab.id,
+                    onTap: () => _selectTab(tab.id),
                   ),
                   const SizedBox(width: 8),
                 ],
@@ -256,6 +347,92 @@ class _AffairsPageState extends State<AffairsPage> {
     );
   }
 
+  /// 表单优先走后端 schema + 原生填写；拿不到 schema 再退回网页。
+  Future<void> _launch(AffairCard card) async {
+    if (_launching) return;
+    final transport = widget.controller.transport;
+    if (card.kind == AffairKind.form && transport != null) {
+      setState(() => _launching = true);
+      try {
+        final raw = await transport.call('affairs.form', {'id': card.id});
+        final schema = raw is Map<String, dynamic>
+            ? AffairFormSchema.fromJson(raw)
+            : null;
+        if (!mounted) return;
+        setState(() => _launching = false);
+        if (schema != null && schema.fields.isNotEmpty) {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (context) => AffairFormPage(
+                controller: widget.controller,
+                cardId: card.id,
+                schema: schema,
+                onFallback: () {
+                  Navigator.of(context).pop();
+                  _webLaunch(card);
+                },
+              ),
+            ),
+          );
+          return;
+        }
+      } on TransportException {
+        // 没有 affairs.form：走网页办理。
+        if (mounted) setState(() => _launching = false);
+      }
+    }
+    await _webLaunch(card);
+  }
+
+  /// 先向后端换一次性 launch URL（种会话），再进 target。
+  /// 换失败就退回卡片自带的原链接（可能需要用户已登录浏览器/WebView）。
+  Future<void> _webLaunch(AffairCard card) async {
+    if (_launching) return;
+    setState(() => _launching = true);
+    final transport = widget.controller.transport;
+    Uri? start;
+    Uri? target;
+    String? failure;
+    try {
+      if (transport != null) {
+        final result = await transport.call('affairs.launch', {'id': card.id});
+        if (result is Map) {
+          final url = result['url'];
+          final then = result['target'];
+          if (url is String && url.isNotEmpty) start = Uri.tryParse(url);
+          if (then is String && then.isNotEmpty) target = Uri.tryParse(then);
+        }
+      }
+    } on TransportException catch (error) {
+      failure = switch (error.code) {
+        'network' => '网络中断',
+        'internal' => '后端换取入口失败',
+        _ => error.code,
+      };
+    }
+    start ??= Uri.tryParse(
+      (card.url ?? '').isEmpty ? 'https://ehall.gzus.edu.cn/' : card.url!,
+    );
+    if (!mounted) return;
+    setState(() => _launching = false);
+    if (start == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('这张卡片没有可用的链接')));
+      return;
+    }
+    if (failure != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('换取入口失败（$failure），已用原链接')));
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => WebPage(uri: start!, then: target, title: card.name),
+      ),
+    );
+  }
+
   Future<void> _open(AffairCard card) async {
     final theme = Theme.of(context);
     final isForm = card.kind == AffairKind.form;
@@ -286,10 +463,10 @@ class _AffairsPageState extends State<AffairsPage> {
                 ),
                 child: Text(
                   isForm
-                      ? '打开表单需要先有 ehall 会话。计划由后端换一次性 ST，'
-                            '返回 launch URL，前端用内嵌 WebView 走完 SSO 链。'
+                      ? '表单会优先用后端下发的字段 schema 原生填写（无需 WebView）；'
+                            '后端未提供 schema 或字段暂不支持时，退回一次性 ST 的网页办理。'
                       : '第三方系统各自有 SSO 入口（jwxt / n2c / 超星…），'
-                            '同样由后端按域名换 ST 生成 launch URL，前端只负责跳转。',
+                            '由后端按域名换 ST 生成 launch URL，前端只负责跳转。',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                     height: 1.5,
@@ -305,19 +482,13 @@ class _AffairsPageState extends State<AffairsPage> {
             child: const Text('关闭'),
           ),
           FilledButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              final url = (card.url ?? '').isEmpty
-                  ? 'https://ehall.gzus.edu.cn/'
-                  : card.url!;
-              Navigator.of(this.context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) =>
-                      WebPage(uri: Uri.parse(url), title: card.name),
-                ),
-              );
-            },
-            child: const Text('打开'),
+            onPressed: _launching
+                ? null
+                : () {
+                    Navigator.of(context).pop();
+                    _launch(card);
+                  },
+            child: Text(_launching ? '准备中…' : '打开'),
           ),
         ],
       ),

@@ -8,9 +8,14 @@ import 'package:webview_all/webview_all.dart';
 ///
 /// 没装/加载不出来时退化为「复制链接 / 用系统浏览器打开」，不让页面白屏。
 class WebPage extends StatefulWidget {
-  const WebPage({super.key, required this.uri, this.title = '网页'});
+  const WebPage({super.key, required this.uri, this.title = '网页', this.then});
 
+  /// 先加载的 URL（例如后端换好的 CAS 启动 URL）。
   final Uri uri;
+
+  /// 种下会话后再跳到的目标页（表单/业务页）；为空或与 [uri] 相同则只加载一次。
+  final Uri? then;
+
   final String title;
 
   @override
@@ -21,6 +26,7 @@ class _WebPageState extends State<WebPage> {
   WebViewController? _controller;
   Object? _error;
   double _progress = 0;
+  bool _jumped = false;
 
   @override
   void initState() {
@@ -39,6 +45,7 @@ class _WebPageState extends State<WebPage> {
             onProgress: (value) {
               if (mounted) setState(() => _progress = value / 100);
             },
+            onPageFinished: (_) => _jumpToTarget(),
             onWebResourceError: (error) {
               // 子资源失败很常见，只在主文档失败时提示。
               if (error.isForMainFrame == true && mounted) {
@@ -47,13 +54,24 @@ class _WebPageState extends State<WebPage> {
             },
           ),
         );
-      await controller.loadRequest(widget.uri);
       if (!mounted) return;
+      // 先挂上 controller，保证 onPageFinished 里能继续跳 target。
       setState(() => _controller = controller);
+      await controller.loadRequest(widget.uri);
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = error);
     }
+  }
+
+  /// launch 的两段式：先 shiro-cas 种会话，再进 target。
+  void _jumpToTarget() {
+    final target = widget.then;
+    if (_jumped || target == null || target == widget.uri) return;
+    final controller = _controller;
+    if (controller == null) return;
+    _jumped = true;
+    controller.loadRequest(target);
   }
 
   Future<void> _openExternal() async {

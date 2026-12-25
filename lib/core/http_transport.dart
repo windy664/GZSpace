@@ -123,6 +123,31 @@ class HttpTransport implements Ru41Transport {
       'todos.restore' => _todoAction(p, 'restore'),
       'todos.postpone' => _todoAction(p, 'postpone'),
       'todos.rename' => _todoAction(p, 'rename'),
+      'affairs.tabs' => _send('GET', _uri('/api/v1/affairs/tabs')),
+      'affairs.list' => _send(
+        'GET',
+        _uri('/api/v1/affairs', {
+          if (p['tab'] != null && '${p['tab']}'.isNotEmpty)
+            'tab': '${p['tab']}',
+          if (p['q'] != null && '${p['q']}'.isNotEmpty) 'q': '${p['q']}',
+          if (p['page'] != null) 'page': '${p['page']}',
+          if (p['size'] != null) 'size': '${p['size']}',
+          if (p['limit'] != null) 'limit': '${p['limit']}',
+        }),
+      ),
+      'affairs.form' => _send(
+        'GET',
+        _uri('/api/v1/affairs/${Uri.encodeComponent('${p['id']}')}/form'),
+      ),
+      'affairs.submit' => _send(
+        'POST',
+        _uri('/api/v1/affairs/${Uri.encodeComponent('${p['id']}')}/submit'),
+        body: {if (p['values'] != null) 'values': p['values']},
+      ),
+      'affairs.launch' => _send(
+        'POST',
+        _uri('/api/v1/affairs/${Uri.encodeComponent('${p['id']}')}/launch'),
+      ),
       'calendar.list' => _send(
         'GET',
         _uri('/api/v1/calendar', {
