@@ -41,6 +41,19 @@ class MessageCapabilities {
         removeMembers: json['remove_members'] == true,
         direct: json['direct'] == true,
       );
+
+  Map<String, dynamic> toJson() => {
+    'members': members,
+    'history': history,
+    'send_text': sendText,
+    'recall': recall,
+    'create_conversation': createConversation,
+    'rename_conversation': renameConversation,
+    'dissolve_conversation': dissolveConversation,
+    'add_members': addMembers,
+    'remove_members': removeMembers,
+    'direct': direct,
+  };
 }
 
 class MessagePlatform {
@@ -62,6 +75,12 @@ class MessagePlatform {
           (json['capabilities'] as Map?)?.cast<String, dynamic>() ?? const {},
         ),
       );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'capabilities': capabilities.toJson(),
+  };
 }
 
 class MessageConversation {
@@ -100,6 +119,17 @@ class MessageConversation {
         memberCount: (json['member_count'] as num?)?.toInt(),
         disabled: json['disabled'] == true,
       );
+
+  Map<String, dynamic> toJson() => {
+    'platform': platform,
+    'id': id,
+    if (nativeId != null) 'native_id': nativeId,
+    'name': name,
+    if (avatar != null) 'avatar': avatar,
+    'kind': kind,
+    if (memberCount != null) 'member_count': memberCount,
+    'disabled': disabled,
+  };
 }
 
 class MessageMember {
@@ -129,6 +159,15 @@ class MessageMember {
     avatar: json['avatar'] as String?,
     role: '${json['role'] ?? ''}',
   );
+
+  Map<String, dynamic> toJson() => {
+    'platform': platform,
+    'id': id,
+    if (nativeId != null) 'native_id': nativeId,
+    'name': name,
+    if (avatar != null) 'avatar': avatar,
+    if (role.isNotEmpty) 'role': role,
+  };
 }
 
 class MsgMessage {
@@ -177,6 +216,17 @@ class MsgMessage {
     text: '${json['text'] ?? ''}',
     kind: '${json['kind'] ?? 'text'}',
   );
+
+  Map<String, dynamic> toJson() => {
+    'platform': platform,
+    'id': id,
+    'conversation_id': conversationId,
+    'sender_id': senderId,
+    if (senderName.isNotEmpty) 'sender_name': senderName,
+    'timestamp': timestampMs,
+    'text': text,
+    'kind': kind,
+  };
 }
 
 /// TG 式历史分页：`GET .../history` 的响应对象。

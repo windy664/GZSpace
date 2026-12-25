@@ -74,7 +74,6 @@ class _Messages implements Ru41Transport {
         historyCalls.add(params);
         final before = params?['before_id']?.toString();
         final days = params?['days'];
-        // 上翻更旧页
         if (before == 'h1') {
           return {
             'messages': [
@@ -93,7 +92,6 @@ class _Messages implements Ru41Transport {
             'next_before_id': null,
           };
         }
-        // 轮询窄窗：可返回空或同样最近页
         if (days == 1) {
           return {
             'messages': [
@@ -140,7 +138,6 @@ class _Messages implements Ru41Transport {
             'next_before_id': null,
           };
         }
-        // 首屏最近页（对象，不是裸数组）
         return {
           'messages': [
             {
@@ -205,11 +202,17 @@ Future<_Messages> _pump(WidgetTester tester, {String? profileName}) async {
     controller.profile = UserProfile(name: profileName);
   }
   addTearDown(controller.dispose);
+  addTearDown(() async {
+    // 卸掉页面以取消轮询 Timer。
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   await tester.pumpWidget(
     MaterialApp(home: MessagesPage(controller: controller)),
   );
-  await tester.pump(const Duration(milliseconds: 400));
-  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump(); // bootstrap
+  await tester.pump(const Duration(milliseconds: 100));
+  await tester.pump(const Duration(milliseconds: 500));
+  await tester.pump(const Duration(milliseconds: 800));
   return transport;
 }
 

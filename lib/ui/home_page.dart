@@ -103,13 +103,16 @@ class _HomePageState extends State<HomePage> {
                       ),
                       _SidebarHandle(controller: controller),
                     ],
-                    Expanded(child: pages[_index]),
+                    Expanded(
+                      // 保住各页 State：切走聊天不再丢内存缓存。
+                      child: IndexedStack(index: _index, children: pages),
+                    ),
                   ],
                 ),
               );
             }
             return Scaffold(
-              body: pages[_index],
+              body: IndexedStack(index: _index, children: pages),
               bottomNavigationBar: NavigationBar(
                 selectedIndex: _index,
                 onDestinationSelected: (value) =>

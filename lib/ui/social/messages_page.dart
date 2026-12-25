@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_controller.dart';
+import '../../core/messages_disk_cache.dart';
 import '../../core/messages_models.dart';
 import '../../core/transport.dart';
 import '../../core/zhihuishu_identity.dart';
@@ -66,6 +67,9 @@ class _MessagesPageState extends State<MessagesPage> {
   /// 智慧树 cookie 里的真实姓名（本机「身份」可能被改成简称）。
   String? _zhihuishuRealName;
 
+  final _disk = MessagesDiskCache();
+  bool _hydratedFromDisk = false;
+
   static const _pageLimit = 50;
   static const _maxCachedMessages = 400;
 
@@ -90,8 +94,95 @@ class _MessagesPageState extends State<MessagesPage> {
   @override
   void initState() {
     super.initState();
-    _loadPlatforms();
+    unawaited(_bootstrap());
+  }
+
+  Future<void> _bootstrap() async {
     unawaited(_loadZhihuishuRealName());
+    // 磁盘与网络并行：有缓存先上屏，不因读盘堵住联网。
+    unawaited(_hydrateFromDisk());
+    await _loadPlatforms();
+  }
+
+  Future<void> _hydrateFromDisk() async {
+    final snap = await _disk.load();
+    if (!mounted || snap == null) return;
+    if (snap.conversations.isEmpty && snap.histories.isEmpty) return;
+    _platforms = snap.platforms;
+    _conversations = snap.conversations;
+    _historyCache
+      ..clear()
+      ..addAll(snap.histories);
+    _membersCache
+      ..clear()
+      ..addAll(snap.members);
+    _previews
+      ..clear()
+      ..addAll(snap.previews);
+    _previewAts
+      ..clear()
+      ..addAll({
+        for (final e in snap.previewAtsMs.entries)
+          e.key: DateTime.fromMillisecondsSinceEpoch(e.value),
+      });
+    _hasMoreCache
+      ..clear()
+      ..addAll(snap.hasMore);
+    _nextBeforeIdCache
+      ..clear()
+      ..addAll(snap.nextBeforeIds);
+    _selfIds
+      ..clear()
+      ..addAll(snap.selfIds);
+    _sortConversations();
+    MessageConversation? current;
+    if (snap.currentKey != null) {
+      for (final c in _conversations) {
+        if (_key(c) == snap.currentKey) {
+          current = c;
+          break;
+        }
+      }
+    }
+    current ??= _conversations.isEmpty ? null : _conversations.first;
+    _current = current;
+    if (current != null) {
+      final key = _key(current);
+      _messages = _historyCache[key] ?? const [];
+      _members = _membersCache[key] ?? const [];
+    }
+    _hydratedFromDisk = true;
+    _loadingPlatforms = false;
+    _loadingConversations = false;
+    _loadingHistory = false;
+    if (current != null) {
+      _poll?.cancel();
+      _poll = Timer.periodic(
+        const Duration(seconds: 8),
+        (_) => _pollNewMessages(current!),
+      );
+    }
+    setState(() {});
+  }
+
+  void _persistDisk() {
+    _disk.scheduleSave(
+      MessagesCacheSnapshot(
+        platforms: _platforms,
+        conversations: _conversations,
+        histories: Map.of(_historyCache),
+        members: Map.of(_membersCache),
+        previews: Map.of(_previews),
+        previewAtsMs: {
+          for (final e in _previewAts.entries)
+            e.key: e.value.millisecondsSinceEpoch,
+        },
+        hasMore: Map.of(_hasMoreCache),
+        nextBeforeIds: Map.of(_nextBeforeIdCache),
+        selfIds: Map.of(_selfIds),
+        currentKey: _current == null ? null : _key(_current!),
+      ),
+    );
   }
 
   Future<void> _loadZhihuishuRealName() async {
@@ -108,6 +199,8 @@ class _MessagesPageState extends State<MessagesPage> {
   @override
   void dispose() {
     _poll?.cancel();
+    _persistDisk();
+    _disk.dispose();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -149,14 +242,17 @@ class _MessagesPageState extends State<MessagesPage> {
     if (transport == null) {
       setState(() {
         _loadingPlatforms = false;
-        _error = '未连接后端';
+        if (!_hydratedFromDisk) _error = '未连接后端';
       });
       return;
     }
-    setState(() {
-      _loadingPlatforms = true;
-      _error = null;
-    });
+    // 有磁盘缓存时不挡界面；后台静默刷新。
+    if (!_hydratedFromDisk) {
+      setState(() {
+        _loadingPlatforms = true;
+        _error = null;
+      });
+    }
     try {
       final raw = await transport.call('messages.platforms');
       final list = [
@@ -166,9 +262,10 @@ class _MessagesPageState extends State<MessagesPage> {
       if (!mounted) return;
       setState(() => _platforms = list);
       if (list.isNotEmpty) await _loadAllConversations();
+      _persistDisk();
     } on TransportException catch (error) {
       if (!mounted) return;
-      setState(() => _error = _describe(error));
+      if (!_hydratedFromDisk) setState(() => _error = _describe(error));
     } finally {
       if (mounted) setState(() => _loadingPlatforms = false);
     }
@@ -177,10 +274,12 @@ class _MessagesPageState extends State<MessagesPage> {
   Future<void> _loadAllConversations() async {
     final transport = widget.controller.transport;
     if (transport == null || _platforms.isEmpty) return;
-    setState(() {
-      _loadingConversations = true;
-      _error = null;
-    });
+    if (!_hydratedFromDisk) {
+      setState(() {
+        _loadingConversations = true;
+        _error = null;
+      });
+    }
     try {
       final results = await Future.wait([
         for (final platform in _platforms)
@@ -235,11 +334,16 @@ class _MessagesPageState extends State<MessagesPage> {
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        unawaited(_prefetchAll(list));
+        unawaited(
+          _prefetchAll(list).then((_) {
+            if (mounted) _persistDisk();
+          }),
+        );
       });
+      _persistDisk();
     } on TransportException catch (error) {
       if (!mounted) return;
-      setState(() => _error = _describe(error));
+      if (!_hydratedFromDisk) setState(() => _error = _describe(error));
     } finally {
       if (mounted) setState(() => _loadingConversations = false);
     }
@@ -337,6 +441,7 @@ class _MessagesPageState extends State<MessagesPage> {
           _current!.id == conversation.id) {
         setState(() => _members = list);
       }
+      _persistDisk();
     } on TransportException {
       // 成员拿不到不影响历史展示。
     }
@@ -453,10 +558,11 @@ class _MessagesPageState extends State<MessagesPage> {
         _error = null;
         _sortConversations();
       });
+      _persistDisk();
       _scrollToBottom();
     } on TransportException catch (error) {
       if (!mounted) return;
-      setState(() => _error = _describe(error));
+      if (!_hydratedFromDisk) setState(() => _error = _describe(error));
     } finally {
       if (mounted) setState(() => _loadingHistory = false);
     }
@@ -495,6 +601,7 @@ class _MessagesPageState extends State<MessagesPage> {
         _messages = trimmed;
         _sortConversations();
       });
+      _persistDisk();
       if (atBottom) _scrollToBottom();
     } on TransportException {
       // 轮询失败静默。
@@ -542,6 +649,7 @@ class _MessagesPageState extends State<MessagesPage> {
       _historyCache[key] = trimmed;
       _rememberPreview(key, trimmed);
       setState(() => _messages = trimmed);
+      _persistDisk();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_scroll.hasClients) return;
         final newMax = _scroll.position.maxScrollExtent;
@@ -621,6 +729,7 @@ class _MessagesPageState extends State<MessagesPage> {
             _messages = next;
             _sortConversations();
           });
+          _persistDisk();
         }
       }
       if (!mounted) return;
