@@ -216,6 +216,10 @@ class _SelfAvatar extends StatelessWidget {
         width: radius * 2,
         height: radius * 2,
         fit: BoxFit.cover,
+        filterQuality: FilterQuality.low,
+        cacheWidth: (radius * 4).round().clamp(32, 128),
+        cacheHeight: (radius * 4).round().clamp(32, 128),
+        gaplessPlayback: true,
         errorBuilder: (_, _, _) =>
             CircleAvatar(radius: radius, backgroundColor: bg, child: initial),
         loadingBuilder: (context, child, progress) {

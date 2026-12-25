@@ -190,13 +190,16 @@ class _MessagesPageState extends State<MessagesPage> {
         _current = next;
         _sortConversations();
       });
-      // 不 await：先预取，再打开当前/第一个会话。
-      unawaited(_prefetchAll(list));
+      // 先打开当前会话，预取放到首帧之后，避免进页抢主线程/带宽。
       if (_current != null) {
         await _open(_current!, fromUser: false);
       } else if (list.isNotEmpty) {
         await _open(list.first, fromUser: false);
       }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_prefetchAll(list));
+      });
     } on TransportException catch (error) {
       if (!mounted) return;
       setState(() => _error = _describe(error));
@@ -218,28 +221,31 @@ class _MessagesPageState extends State<MessagesPage> {
   }
 
   Future<void> _prefetchAll(List<MessageConversation> list) async {
-    // 预取只拉「最近一页」用于列表预览/排序，不当全量历史。
-    const concurrency = 3;
+    // 预取只为左侧预览/排序：小 limit、不拉成员、合并刷新，避免进页卡顿。
+    const concurrency = 2;
+    const previewLimit = 20;
     var i = 0;
+    var dirty = false;
     Future<void> worker() async {
       while (true) {
         final index = i++;
         if (index >= list.length) return;
         final c = list[index];
+        final key = _key(c);
+        if (_historyCache.containsKey(key)) continue;
         try {
-          await Future.wait([
-            _fetchHistoryPage(c, limit: _pageLimit),
-            _fetchMembers(c),
-          ]);
+          await _fetchHistoryPage(c, limit: previewLimit);
+          dirty = true;
         } on TransportException {
           // 预取失败不影响列表；打开时再拉。
         }
         if (!mounted) return;
-        setState(() => _sortConversations());
       }
     }
 
     await Future.wait([for (var n = 0; n < concurrency; n++) worker()]);
+    if (!mounted || !dirty) return;
+    setState(_sortConversations);
   }
 
   Future<void> _open(
@@ -1265,11 +1271,12 @@ class _ThreadPaneState extends State<_ThreadPane> {
     final position = widget.scroll.position;
     final bottom = position.maxScrollExtent - position.pixels < 80;
     if (bottom != _atBottom) setState(() => _atBottom = bottom);
-    // 靠近顶部时拉更旧一页（TG 式上翻）。
+    // 仅在「真的滚得动」且靠近顶部时自动上翻；短列表点按钮即可。
     if (widget.hasMoreOlder &&
         !widget.loadingOlder &&
         !widget.loading &&
-        position.pixels < 80) {
+        position.maxScrollExtent > 0 &&
+        position.pixels < 72) {
       widget.onLoadOlder();
     }
   }
@@ -1732,108 +1739,104 @@ class _Bubble extends StatelessWidget {
     const radius = Radius.circular(18);
     const tail = Radius.circular(4);
 
-    return _Appear(
-      key: ValueKey('appear-${message.id}'),
-      child: Padding(
-        padding: EdgeInsets.only(
-          top: 2,
-          bottom: 6,
-          left: mine ? 56 : 0,
-          right: mine ? 0 : 56,
-        ),
-        child: Column(
-          crossAxisAlignment: mine
-              ? CrossAxisAlignment.end
-              : CrossAxisAlignment.start,
-          children: [
-            GestureDetector(
-              onDoubleTap: () => onAction('react'),
-              onLongPressStart: canRecall
-                  ? (details) => _menu(context, details.globalPosition)
-                  : (details) => _menu(context, details.globalPosition),
-              onSecondaryTapUp: (details) =>
-                  _menu(context, details.globalPosition),
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 520),
-                padding: const EdgeInsets.fromLTRB(14, 9, 12, 7),
-                decoration: BoxDecoration(
-                  color: mine
-                      ? theme.colorScheme.primaryContainer
-                      : theme.colorScheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.only(
-                    topLeft: radius,
-                    topRight: radius,
-                    bottomLeft: mine || !showTail ? radius : tail,
-                    bottomRight: mine && showTail ? tail : radius,
-                  ),
+    // 不做每条消息的进场动画：列表重建时 AnimationController 太多会卡。
+    return Padding(
+      key: ValueKey('bubble-${message.id}'),
+      padding: EdgeInsets.only(
+        top: 2,
+        bottom: 6,
+        left: mine ? 56 : 0,
+        right: mine ? 0 : 56,
+      ),
+      child: Column(
+        crossAxisAlignment: mine
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        children: [
+          GestureDetector(
+            onDoubleTap: () => onAction('react'),
+            onLongPressStart: canRecall
+                ? (details) => _menu(context, details.globalPosition)
+                : (details) => _menu(context, details.globalPosition),
+            onSecondaryTapUp: (details) =>
+                _menu(context, details.globalPosition),
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 520),
+              padding: const EdgeInsets.fromLTRB(14, 9, 12, 7),
+              decoration: BoxDecoration(
+                color: mine
+                    ? theme.colorScheme.primaryContainer
+                    : theme.colorScheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.only(
+                  topLeft: radius,
+                  topRight: radius,
+                  bottomLeft: mine || !showTail ? radius : tail,
+                  bottomRight: mine && showTail ? tail : radius,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (showSender && sender.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 2),
-                        child: Text(
-                          sender,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (showSender && sender.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Text(
+                        sender,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                    Text(
-                      message.displayText,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: mine
-                            ? theme.colorScheme.onPrimaryContainer
-                            : theme.colorScheme.onSurface,
-                        height: 1.45,
-                      ),
                     ),
-                    const SizedBox(height: 2),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            _time(message.at),
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: mine
-                                  ? theme.colorScheme.onPrimaryContainer
-                                        .withValues(alpha: 0.6)
-                                  : theme.colorScheme.outline,
-                            ),
+                  Text(
+                    message.displayText,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: mine
+                          ? theme.colorScheme.onPrimaryContainer
+                          : theme.colorScheme.onSurface,
+                      height: 1.45,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _time(message.at),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: mine
+                                ? theme.colorScheme.onPrimaryContainer
+                                      .withValues(alpha: 0.6)
+                                : theme.colorScheme.outline,
                           ),
-                          if (mine) ...[
-                            const SizedBox(width: 4),
-                            _Ticks(state: state),
-                          ],
+                        ),
+                        if (mine) ...[
+                          const SizedBox(width: 4),
+                          _Ticks(state: state),
                         ],
-                      ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-            if (reaction != null)
-              Transform.translate(
-                offset: const Offset(0, -4),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surface,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: theme.colorScheme.outlineVariant),
-                  ),
-                  child: Text(reaction!, style: const TextStyle(fontSize: 12)),
+          ),
+          if (reaction != null)
+            Transform.translate(
+              offset: const Offset(0, -4),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: theme.colorScheme.outlineVariant),
                 ),
+                child: Text(reaction!, style: const TextStyle(fontSize: 12)),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -1866,47 +1869,6 @@ class _Bubble extends StatelessWidget {
           onSelected: onRecall,
         ),
     ]);
-  }
-}
-
-/// 进入：淡入 + 上移 + 轻微缩放。
-class _Appear extends StatefulWidget {
-  const _Appear({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  State<_Appear> createState() => _AppearState();
-}
-
-class _AppearState extends State<_Appear> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 220),
-  )..forward();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final curved = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
-    return FadeTransition(
-      opacity: curved,
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(0, 0.12),
-          end: Offset.zero,
-        ).animate(curved),
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.97, end: 1).animate(curved),
-          child: widget.child,
-        ),
-      ),
-    );
   }
 }
 
@@ -2279,13 +2241,17 @@ class _PersonAvatar extends StatelessWidget {
         child: fallback,
       );
     }
+    final px = (size * 2).round().clamp(32, 128);
     return ClipOval(
       child: Image.network(
         trimmed,
         width: size,
         height: size,
         fit: BoxFit.cover,
-        filterQuality: FilterQuality.medium,
+        filterQuality: FilterQuality.low,
+        cacheWidth: px,
+        cacheHeight: px,
+        gaplessPlayback: true,
         errorBuilder: (_, _, _) => Container(
           width: size,
           height: size,
