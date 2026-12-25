@@ -112,7 +112,15 @@ POST /api/v1/affairs/{id}/launch
 - 校外纯链接直接返回原 URL，`kind=link`。
 
 前端只做两件事：**卡片渲染 / 搜索分类**，以及**用 WebView 打开后端给的 launch URL**。
-Linux 没有官方 WebView，可先「复制链接到浏览器」降级。
+
+WebView 五端已统一（`webview_all`，API 兼容 `webview_flutter`）：
+
+| 平台 | 引擎 |
+|---|---|
+| Android | 系统 WebView |
+| iOS / macOS | WKWebView |
+| Windows | WebView2 Runtime |
+| Linux | WebKitGTK 4.1（构建机需 `webkit2gtk-4.1` 开发包） |
 
 ## 4. 会不会卡
 

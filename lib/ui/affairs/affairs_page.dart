@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_controller.dart';
 import '../../core/transport.dart';
+import '../../platform/web_page.dart';
 
 /// 办事：ehall 事务中心的原生卡片视图（演示数据）。
 ///
@@ -306,11 +307,15 @@ class _AffairsPageState extends State<AffairsPage> {
           FilledButton(
             onPressed: () {
               Navigator.of(context).pop();
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(
-                  const SnackBar(content: Text('演示：等后端提供 launch URL')),
-                );
+              final url = (card.url ?? '').isEmpty
+                  ? 'https://ehall.gzus.edu.cn/'
+                  : card.url!;
+              Navigator.of(this.context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      WebPage(uri: Uri.parse(url), title: card.name),
+                ),
+              );
             },
             child: const Text('打开'),
           ),
