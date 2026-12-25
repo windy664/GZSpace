@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_controller.dart';
+import '../core/local_store.dart';
 import 'connection_dialog.dart';
 
 /// 最左侧图标栏：只放图标，最小化视觉噪音（Codex 风格）。
@@ -173,7 +174,6 @@ class _AccountButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final profile = controller.profile;
     return Tooltip(
       message: (profile?.name.isNotEmpty ?? false)
@@ -184,17 +184,48 @@ class _AccountButton extends StatelessWidget {
         onTap: () => showProfileDialog(context, controller),
         child: Padding(
           padding: const EdgeInsets.all(6),
-          child: CircleAvatar(
-            radius: 16,
-            backgroundColor: theme.colorScheme.primaryContainer,
-            child: Text(
-              profile?.initial ?? '?',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: theme.colorScheme.onPrimaryContainer,
-              ),
-            ),
-          ),
+          child: _SelfAvatar(profile: profile, radius: 16),
         ),
+      ),
+    );
+  }
+}
+
+class _SelfAvatar extends StatelessWidget {
+  const _SelfAvatar({required this.profile, this.radius = 16});
+
+  final UserProfile? profile;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final bg = theme.colorScheme.primaryContainer;
+    final fg = theme.colorScheme.onPrimaryContainer;
+    final initial = Text(
+      profile?.initial ?? '?',
+      style: theme.textTheme.labelLarge?.copyWith(color: fg),
+    );
+    final url = profile?.avatarUrl?.trim() ?? '';
+    if (url.isEmpty) {
+      return CircleAvatar(radius: radius, backgroundColor: bg, child: initial);
+    }
+    return ClipOval(
+      child: Image.network(
+        url,
+        width: radius * 2,
+        height: radius * 2,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) =>
+            CircleAvatar(radius: radius, backgroundColor: bg, child: initial),
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+          return CircleAvatar(
+            radius: radius,
+            backgroundColor: bg,
+            child: initial,
+          );
+        },
       ),
     );
   }
@@ -218,6 +249,15 @@ Future<void> showProfileDialog(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Center(child: _SelfAvatar(profile: controller.profile, radius: 28)),
+            const SizedBox(height: 8),
+            Text(
+              (controller.profile?.avatarUrl?.isNotEmpty ?? false)
+                  ? '头像默认取智慧树账号'
+                  : '未读到智慧树头像，显示首字母',
+              style: const TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 14),
             TextField(
               controller: name,
               autofocus: true,

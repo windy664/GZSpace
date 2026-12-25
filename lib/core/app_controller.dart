@@ -18,6 +18,7 @@ import 'local_store.dart';
 import 'models.dart';
 import 'models_local.dart';
 import 'transport.dart';
+import 'zhihuishu_identity.dart';
 
 enum AppThemeMode { system, light, dark }
 
@@ -219,6 +220,8 @@ class AppController extends ChangeNotifier {
         _token = saved.token;
       }
       await _restoreLocal();
+      // 自己的头像默认取智慧树（本机 cookie）；不阻塞连接。
+      await refreshZhihuishuIdentity();
       _transport ??= await _createTransport();
     } catch (error) {
       lastError = _describe(error);
@@ -234,6 +237,57 @@ class AppController extends ChangeNotifier {
     eventsOnline = isFfi;
     notifyListeners();
     _backfillRecent();
+    // 连上后再用后端智慧树成员表校正一次自己的头像。
+    unawaited(_refreshAvatarFromZhihuishuMembers());
+  }
+
+  /// 用智慧树会话成员里与本机姓名匹配的条目更新头像（后端 avatar）。
+  Future<void> _refreshAvatarFromZhihuishuMembers() async {
+    final transport = _transport;
+    if (transport == null) return;
+    try {
+      final platforms = await transport.call('messages.platforms');
+      final hasZhihuishu =
+          platforms is List &&
+          platforms.any(
+            (item) => item is Map && '${item['id']}' == 'zhihuishu',
+          );
+      if (!hasZhihuishu) return;
+      final convs = await transport.call('messages.conversations', {
+        'platform': 'zhihuishu',
+      });
+      if (convs is! List || convs.isEmpty) return;
+      final name = profile?.name.trim() ?? '';
+      for (final item in convs.take(5)) {
+        if (item is! Map) continue;
+        final id = '${item['id'] ?? ''}';
+        if (id.isEmpty) continue;
+        final raw = await transport.call('messages.members', {
+          'platform': 'zhihuishu',
+          'conversation_id': id,
+        });
+        if (raw is! List) continue;
+        if (name.isEmpty) return;
+        for (final member in raw) {
+          if (member is! Map) continue;
+          final memberName = '${member['name'] ?? ''}'.trim();
+          final avatar = '${member['avatar'] ?? ''}'.trim();
+          if (avatar.isEmpty || memberName != name) continue;
+          if (profile?.avatarUrl == avatar) return;
+          final next = UserProfile(
+            name: name,
+            studentId: profile?.studentId ?? '',
+            avatarUrl: avatar,
+          );
+          profile = next;
+          await _store.saveProfile(next);
+          notifyListeners();
+          return;
+        }
+      }
+    } catch (_) {
+      // 头像是增强项，失败不影响主流程。
+    }
   }
 
   /// 读本地存档：会话与身份。失败不影响连接。
@@ -532,9 +586,43 @@ class AppController extends ChangeNotifier {
   Future<void> saveProfile({
     required String name,
     String studentId = '',
+    String? avatarUrl,
   }) async {
-    profile = UserProfile(name: name, studentId: studentId);
+    final avatar = (avatarUrl ?? profile?.avatarUrl)?.trim();
+    profile = UserProfile(
+      name: name,
+      studentId: studentId,
+      avatarUrl: (avatar == null || avatar.isEmpty) ? null : avatar,
+    );
     await _store.saveProfile(profile!);
+    notifyListeners();
+  }
+
+  /// 自己的头像默认取智慧树；姓名为空时也顺带补上。
+  Future<void> refreshZhihuishuIdentity() async {
+    final identity = await loadZhihuishuIdentity();
+    if (identity == null) return;
+    final current = profile;
+    final name = (current?.name.trim().isNotEmpty ?? false)
+        ? current!.name.trim()
+        : identity.name;
+    final studentId = current?.studentId ?? '';
+    final avatar = identity.avatarUrl.trim().isEmpty
+        ? current?.avatarUrl
+        : identity.avatarUrl.trim();
+    if (name.isEmpty && (avatar == null || avatar.isEmpty)) return;
+    final next = UserProfile(
+      name: name.isEmpty ? (current?.name ?? '') : name,
+      studentId: studentId,
+      avatarUrl: avatar,
+    );
+    if (current?.name == next.name &&
+        current?.studentId == next.studentId &&
+        current?.avatarUrl == next.avatarUrl) {
+      return;
+    }
+    profile = next;
+    if (!next.isEmpty) await _store.saveProfile(next);
     notifyListeners();
   }
 

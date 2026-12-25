@@ -14,11 +14,16 @@ import 'chat.dart';
 import 'models.dart';
 
 /// 本机使用者身份。目前只用于界面展示，不做鉴权。
+///
+/// `avatarUrl` 默认取智慧树账号头像（本机 polymas cookie / 后端成员表）。
 class UserProfile {
-  const UserProfile({required this.name, this.studentId = ''});
+  const UserProfile({required this.name, this.studentId = '', this.avatarUrl});
 
   final String name;
   final String studentId;
+
+  /// 自己的头像；其他人的头像仍走后端会话/成员里的 avatar。
+  final String? avatarUrl;
 
   bool get isEmpty => name.trim().isEmpty;
 
@@ -27,12 +32,32 @@ class UserProfile {
     return trimmed.isEmpty ? '?' : trimmed.substring(0, 1);
   }
 
-  Map<String, dynamic> toJson() => {'name': name, 'student_id': studentId};
-
-  factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
-    name: json['name'] as String? ?? '',
-    studentId: json['student_id'] as String? ?? '',
+  UserProfile copyWith({
+    String? name,
+    String? studentId,
+    String? avatarUrl,
+    bool clearAvatar = false,
+  }) => UserProfile(
+    name: name ?? this.name,
+    studentId: studentId ?? this.studentId,
+    avatarUrl: clearAvatar ? null : (avatarUrl ?? this.avatarUrl),
   );
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'student_id': studentId,
+    if (avatarUrl != null && avatarUrl!.trim().isNotEmpty)
+      'avatar_url': avatarUrl,
+  };
+
+  factory UserProfile.fromJson(Map<String, dynamic> json) {
+    final avatar = '${json['avatar_url'] ?? ''}'.trim();
+    return UserProfile(
+      name: json['name'] as String? ?? '',
+      studentId: json['student_id'] as String? ?? '',
+      avatarUrl: avatar.isEmpty ? null : avatar,
+    );
+  }
 }
 
 class LocalStore {
