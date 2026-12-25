@@ -566,11 +566,12 @@ class AppController extends ChangeNotifier {
 
   Future<Ru41Transport> _createTransport() async {
     if (AppConfig.useFfi) {
-      final lib = AppConfig.ffiLibrary;
+      final lib = AppConfig.resolvedFfiLibrary;
       if (lib.isEmpty) {
         throw const TransportException(
           'unavailable',
-          'RU41_TRANSPORT=ffi 但没有给 RU41_FFI_LIB',
+          'RU41_TRANSPORT=ffi 但找不到 libru41_ffi：'
+              '请设置 RU41_FFI_LIB，或放到可执行文件同目录',
         );
       }
       final ffi = await FfiTransport.open(
@@ -1149,34 +1150,38 @@ class AppController extends ChangeNotifier {
           case 'agent.delta':
             // 终态回合已经有完整摘要（回放时也会推 delta），再追加会重复。
             if (turn.status?.isTerminal ?? false) return;
-            final text = data['text'] as String? ?? '';
+            final text = _eventText(data['text']);
             if (text.isEmpty) return;
             turn.text += text;
             handled = true;
           case 'run.thinking':
           case 'agent.thinking':
-            final text = data['text'] as String? ?? '';
+            final text = _eventText(data['text']);
             if (text.isEmpty) return;
             turn.thinking += text;
             handled = true;
           case 'run.tool':
           case 'agent.tool':
-            final name = data['tool'] as String? ?? '';
+            final name = _eventText(data['tool']);
             if (name.isEmpty) return;
-            final phase = data['phase'] as String? ?? 'end';
+            final phase = _eventText(data['phase']).isEmpty
+                ? 'end'
+                : _eventText(data['phase']);
             final existing = turn.tools.where((item) => item.name == name);
             if (phase == 'start' || existing.isEmpty) {
               turn.tools.add(
                 ToolCall(
                   name: name,
                   status: phase == 'start' ? 'running' : 'done',
-                  detail: data['detail'] as String?,
+                  detail: _eventText(data['detail']),
                 ),
               );
             } else {
               existing.first
                 ..status = 'done'
-                ..detail = data['detail'] as String? ?? existing.first.detail;
+                ..detail = _eventText(data['detail']).isEmpty
+                    ? existing.first.detail
+                    : _eventText(data['detail']);
             }
             handled = true;
         }
@@ -1184,6 +1189,18 @@ class AppController extends ChangeNotifier {
         return;
       }
     }
+  }
+
+  /// 事件字段可能是字符串、对象或 null（后端在演进）；只取能当文字的部分。
+  String _eventText(dynamic value) {
+    if (value is String) return value;
+    if (value is Map) {
+      for (final key in const ['text', 'name', 'content', 'summary']) {
+        final inner = value[key];
+        if (inner is String && inner.isNotEmpty) return inner;
+      }
+    }
+    return '';
   }
 
   /// 把短时间内的多条事件合并成一次刷新。

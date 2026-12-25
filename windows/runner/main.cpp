@@ -2,8 +2,53 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <string>
+
 #include "flutter_window.h"
 #include "utils.h"
+
+namespace {
+
+// 把 gzspace:// 注册到当前用户（HKCU），不需要管理员权限。
+// 已安装版由安装包写 HKLM；这里保证便携版也能被深链唤起。
+void RegisterProtocolHandler() {
+  wchar_t exe_path[MAX_PATH];
+  if (!::GetModuleFileNameW(nullptr, exe_path, MAX_PATH)) {
+    return;
+  }
+
+  const std::wstring base = L"Software\\Classes\\gzspace";
+  HKEY scheme_key = nullptr;
+  if (::RegCreateKeyExW(HKEY_CURRENT_USER, base.c_str(), 0, nullptr, 0,
+                        KEY_WRITE, nullptr, &scheme_key,
+                        nullptr) != ERROR_SUCCESS) {
+    return;
+  }
+
+  const wchar_t kDescription[] = L"URL:GZSpace Protocol";
+  ::RegSetValueExW(scheme_key, nullptr, 0, REG_SZ,
+                   reinterpret_cast<const BYTE*>(kDescription),
+                   sizeof(kDescription));
+  const wchar_t kEmpty[] = L"";
+  ::RegSetValueExW(scheme_key, L"URL Protocol", 0, REG_SZ,
+                   reinterpret_cast<const BYTE*>(kEmpty), sizeof(kEmpty));
+
+  HKEY command_key = nullptr;
+  if (::RegCreateKeyExW(scheme_key, L"shell\\open\\command", 0, nullptr, 0,
+                        KEY_WRITE, nullptr, &command_key,
+                        nullptr) == ERROR_SUCCESS) {
+    const std::wstring command =
+        L"\"" + std::wstring(exe_path) + L"\" \"%1\"";
+    ::RegSetValueExW(command_key, nullptr, 0, REG_SZ,
+                     reinterpret_cast<const BYTE*>(command.c_str()),
+                     static_cast<DWORD>((command.size() + 1) *
+                                        sizeof(wchar_t)));
+    ::RegCloseKey(command_key);
+  }
+  ::RegCloseKey(scheme_key);
+}
+
+}  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
@@ -17,6 +62,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
+  RegisterProtocolHandler();
+
   flutter::DartProject project(L"data");
 
   std::vector<std::string> command_line_arguments =
@@ -26,8 +73,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
-  Win32Window::Size size(1280, 720);
-  if (!window.Create(L"gzspace", origin, size)) {
+  Win32Window::Size size(1280, 820);
+  if (!window.Create(L"GZSpace", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

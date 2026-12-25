@@ -294,7 +294,9 @@ void _workerMain(List<Object?> args) {
 
   DynamicLibrary library;
   try {
-    library = DynamicLibrary.open(libraryPath);
+    library = libraryPath == '__process__'
+        ? DynamicLibrary.process()
+        : DynamicLibrary.open(libraryPath);
   } catch (error) {
     mainPort.send(<String, Object?>{
       'op': 'open_failed',
@@ -307,11 +309,12 @@ void _workerMain(List<Object?> args) {
   final abiVersion = library.lookupFunction<_AbiVersionC, int Function()>(
     'ru41_abi_version',
   );
-  if (abiVersion() != _expectedAbi) {
+  final actualAbi = abiVersion();
+  if (actualAbi != _expectedAbi) {
     mainPort.send(<String, Object?>{
       'op': 'open_failed',
       'code': 'abi_mismatch',
-      'message': 'ABI 版本不匹配：期望 $_expectedAbi',
+      'message': 'ABI 版本不匹配：期望 $_expectedAbi，实际 $actualAbi',
     });
     return;
   }

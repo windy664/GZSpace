@@ -13,7 +13,8 @@
 | 安全存储 | `flutter_secure_storage`（Keystore/Keychain/DPAPI/libsecret） | 五端 |
 | 文件导入/导出 | `file_selector`：知识库 .md 导入、导出 | 五端 |
 | 本地通知 | `flutter_local_notifications`（任务终态） | 五端 |
-| 深链 | `app_links`：`gzspace://calendar|affairs|knowledge|chat|social` | 五端 |
+| 深链 | `app_links`：`gzspace://calendar|affairs|knowledge|chat|social` | 五端（Windows 启动时写 HKCU 协议） |
+| FFI 打包 | `tool/bundle_ffi.sh` + 自动发现 + ABI v2 校验 | 五端 |
 
 ### WebView 引擎
 
@@ -39,16 +40,30 @@
 | Android | `AndroidManifest.xml` intent-filter（scheme `gzspace`） |
 | iOS | `Info.plist` → `CFBundleURLTypes`（scheme `gzspace`） |
 | Linux | `linux/gzspace.desktop` → `MimeType=x-scheme-handler/gzspace` |
-| Windows | 需在安装包注册 `gzspace` 协议（安装脚本负责） |
-| macOS | 需在 `Info.plist` 加 URL Types（打包时补） |
+| Windows | Runner 启动写 `HKCU\Software\Classes\gzspace`（免管理员）；安装包可改写 HKLM |
+| macOS | `Info.plist` → `CFBundleURLTypes`（`gzspace`） |
+
+### FFI 动态库
+
+| 平台 | 放置位置 | 加载方式 |
+|---|---|---|
+| Linux | 可执行文件同目录 `libru41_ffi.so` | 自动发现 → `DynamicLibrary.open` |
+| Windows | `Release/ru41_ffi.dll` | 同上 |
+| macOS | `gzspace.app/Contents/Frameworks/libru41_ffi.dylib` | 同上（需重签名） |
+| Android | `android/app/src/main/jniLibs/<abi>/libru41_ffi.so` | 按库名加载 |
+| iOS | 静态库链进 Runner | `DynamicLibrary.process()` |
+
+- 打包：`tool/bundle_ffi.sh <libru41_ffi.(so|dylib|dll)>`
+- 校验：打开时调 `ru41_abi_version()`，期望 ABI v2；不匹配报 `abi_mismatch`（含实际版本）
+- 显式路径仍然优先：`RU41_FFI_LIB=/abs/path`
+- 默认传输仍是 HTTP；`RU41_TRANSPORT=ffi` 才走本地库
 
 ## 待做
 
 | 能力 | 说明 |
 |---|---|
-| FFI 动态库 | 五端打包 `.so/.dll/.dylib` + ABI 校验（当前 HTTP 默认） |
-| Windows/macOS 深链注册 | 安装包/Info.plist 层级，代码侧已就绪 |
-| 通知权限引导 | 首次弹权限的 UI 文案（现在发通知时由系统弹） |
+| Windows 单实例 | 深链唤起第二个进程会开新窗口（待加单实例锁转发） |
+| FFI 产物来源 | 需 Ru41 侧产出五端 lib；本仓库只负责放置与校验 |
 
 ## 验证命令
 

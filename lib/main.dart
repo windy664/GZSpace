@@ -25,6 +25,8 @@ Future<void> main() async {
     });
   }
   await Notifications.instance.init();
+  // 首次启动申请通知权限（Android 13+ / iOS / macOS），被拒也不影响使用。
+  await Notifications.instance.requestPermission();
   runApp(GzSpaceApp(controller: AppController()));
 }
 

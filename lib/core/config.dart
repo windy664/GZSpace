@@ -20,6 +20,8 @@
 /// `RU41_FFI_LIB`；`RU41_FFI_DB` 留空时由 Rust 走默认查找（移动端必须显式给）。
 library;
 
+import 'dart:io';
+
 class AppConfig {
   const AppConfig._();
 
@@ -43,4 +45,27 @@ class AppConfig {
   static const String ffiDbPath = String.fromEnvironment('RU41_FFI_DB');
 
   static bool get useFfi => transport.toLowerCase() == 'ffi';
+
+  /// 运行时动态库位置：
+  /// 1. 显式 `RU41_FFI_LIB` 优先；
+  /// 2. 桌面：可执行文件同目录下的 `libru41_ffi.so` / `.dylib` / `ru41_ffi.dll`；
+  /// 3. Android：jniLibs 里的 `libru41_ffi.so`（按库名加载）；
+  /// 4. iOS：静态链接进进程，用 `DynamicLibrary.process()`。
+  static String get resolvedFfiLibrary {
+    if (ffiLibrary.trim().isNotEmpty) return ffiLibrary.trim();
+    if (Platform.isIOS) return '__process__';
+    if (Platform.isAndroid) return 'libru41_ffi.so';
+    final dir = File(Platform.resolvedExecutable).parent.path;
+    final names = Platform.isWindows
+        ? const ['ru41_ffi.dll']
+        : Platform.isMacOS
+        ? const ['libru41_ffi.dylib']
+        : const ['libru41_ffi.so'];
+    for (final name in names) {
+      final candidate = File('$dir${Platform.pathSeparator}$name');
+      if (candidate.existsSync()) return candidate.path;
+    }
+    // 交给系统库搜索路径（/usr/local/lib 等）。
+    return names.first;
+  }
 }
