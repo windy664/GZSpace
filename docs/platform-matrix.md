@@ -55,6 +55,13 @@
 
 - 打包：`tool/bundle_ffi.sh <libru41_ffi.(so|dylib|dll)>`
 - 校验：打开时调 `ru41_abi_version()`，期望 ABI v2；不匹配报 `abi_mismatch`（含实际版本）
+- 冒烟（Linux 实测通过）：
+  ```bash
+  tool/bundle_ffi.sh ~/Projects/Ru41/crates/ru41-ffi/target/release/libru41_ffi.so
+  dart run tool/check_abi.dart
+  dart run tool/ffi_smoke.dart   # → status={abi_version: 2, …}
+  flutter test test/ffi_abi_test.dart
+  ```
 - 显式路径仍然优先：`RU41_FFI_LIB=/abs/path`
 - 默认传输仍是 HTTP；`RU41_TRANSPORT=ffi` 才走本地库
 

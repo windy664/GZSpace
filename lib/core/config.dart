@@ -62,8 +62,15 @@ class AppConfig {
         ? const ['libru41_ffi.dylib']
         : const ['libru41_ffi.so'];
     for (final name in names) {
-      final candidate = File('$dir${Platform.pathSeparator}$name');
-      if (candidate.existsSync()) return candidate.path;
+      for (final sub in const ['', 'lib']) {
+        final candidate = File(
+          sub.isEmpty
+              ? '$dir${Platform.pathSeparator}$name'
+              : '$dir${Platform.pathSeparator}$sub'
+                    '${Platform.pathSeparator}$name',
+        );
+        if (candidate.existsSync()) return candidate.path;
+      }
     }
     // 交给系统库搜索路径（/usr/local/lib 等）。
     return names.first;
