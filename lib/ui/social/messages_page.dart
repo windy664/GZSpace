@@ -8,7 +8,10 @@ import '../../core/messages_models.dart';
 import '../../core/transport.dart';
 import '../app_menu.dart';
 
-/// 聊天：学习通 / 智慧树的统一消息接口（真实后端）。
+/// 本地送达状态（后端无已读回执；历史默认 delivered，刚发出为 sent）。
+enum _MessageState { sending, sent, delivered, read }
+
+/// 聊天：学习通 / 智慧树的统一消息接口（真实后端）+ TG/WhatsApp 风格 UI。
 ///
 /// 能力位驱动 UI：平台不支持的功能不渲染按钮。
 /// 没有消息推送，所以用 8 秒轮询 history + 消息 id 去重。
@@ -34,6 +37,13 @@ class _MessagesPageState extends State<MessagesPage> {
 
   /// 自己在各平台的 id（发送成功后才知道）；用来把消息正确放到右侧。
   final _selfIds = <String, String>{};
+
+  /// 会话列表最后一条预览（后端 Conversation 无 last_message）。
+  final _previews = <String, String>{};
+  final _previewAts = <String, DateTime>{};
+
+  /// 刚发出消息的本地 tick 状态。
+  final _localStates = <String, _MessageState>{};
 
   bool _loadingPlatforms = true;
   bool _loadingConversations = false;
@@ -225,6 +235,11 @@ class _MessagesPageState extends State<MessagesPage> {
       final atBottom =
           !_scroll.hasClients ||
           _scroll.position.maxScrollExtent - _scroll.position.pixels < 80;
+      if (list.isNotEmpty) {
+        final last = list.last;
+        _previews[conversation.id] = last.displayText;
+        _previewAts[conversation.id] = last.at;
+      }
       setState(() {
         _messages = list;
         _error = null;
@@ -267,8 +282,8 @@ class _MessagesPageState extends State<MessagesPage> {
     await _loadConversations();
   }
 
-  Future<void> _send() async {
-    final text = _input.text.trim();
+  Future<void> _send({String? replyQuote}) async {
+    var text = _input.text.trim();
     final transport = widget.controller.transport;
     final platform = _platform;
     final conversation = _current;
@@ -280,6 +295,9 @@ class _MessagesPageState extends State<MessagesPage> {
         conversation.disabled ||
         !platform.capabilities.sendText) {
       return;
+    }
+    if (replyQuote != null && replyQuote.isNotEmpty) {
+      text = '「$replyQuote」\n$text';
     }
     setState(() => _sending = true);
     try {
@@ -297,6 +315,9 @@ class _MessagesPageState extends State<MessagesPage> {
         }
         final sent = MsgMessage.fromJson(payload);
         if (sent.id.isNotEmpty) {
+          _localStates[sent.id] = _MessageState.sent;
+          _previews[conversation.id] = sent.displayText;
+          _previewAts[conversation.id] = sent.at;
           setState(() {
             _messages = [..._messages, sent]
               ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
@@ -362,6 +383,7 @@ class _MessagesPageState extends State<MessagesPage> {
       if (!mounted) return;
       setState(() {
         _messages = _messages.where((item) => item.id != message.id).toList();
+        _localStates.remove(message.id);
       });
     } on TransportException catch (error) {
       if (!mounted) return;
@@ -542,6 +564,9 @@ class _MessagesPageState extends State<MessagesPage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  _MessageState _stateOf(MsgMessage message) =>
+      _localStates[message.id] ?? _MessageState.delivered;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -552,11 +577,12 @@ class _MessagesPageState extends State<MessagesPage> {
           final wide = constraints.maxWidth >= 880;
           final list = _ConversationPane(
             width: 300,
-            controller: widget.controller,
             platforms: _platforms,
             platform: _platform,
             conversations: _conversations,
             selected: _current,
+            previews: _previews,
+            previewAts: _previewAts,
             loading: _loadingPlatforms || _loadingConversations,
             error: _error,
             onPlatform: _selectPlatform,
@@ -568,6 +594,7 @@ class _MessagesPageState extends State<MessagesPage> {
             onRetry: _loadPlatforms,
           );
           final thread = _ThreadPane(
+            key: ValueKey(_current?.id ?? ''),
             platform: _platform,
             conversation: _current,
             members: _members,
@@ -577,6 +604,7 @@ class _MessagesPageState extends State<MessagesPage> {
             input: _input,
             scroll: _scroll,
             isMine: _isMine,
+            stateOf: _stateOf,
             onSend: _send,
             onRecall: _recall,
             onManage: _manage,
@@ -648,11 +676,12 @@ class _MessagesPageState extends State<MessagesPage> {
 class _ConversationPane extends StatelessWidget {
   const _ConversationPane({
     required this.width,
-    required this.controller,
     required this.platforms,
     required this.platform,
     required this.conversations,
     required this.selected,
+    required this.previews,
+    required this.previewAts,
     required this.loading,
     required this.error,
     required this.onPlatform,
@@ -662,11 +691,12 @@ class _ConversationPane extends StatelessWidget {
   });
 
   final double width;
-  final AppController controller;
   final List<MessagePlatform> platforms;
   final MessagePlatform? platform;
   final List<MessageConversation> conversations;
   final MessageConversation? selected;
+  final Map<String, String> previews;
+  final Map<String, DateTime> previewAts;
   final bool loading;
   final String? error;
   final ValueChanged<MessagePlatform> onPlatform;
@@ -755,9 +785,17 @@ class _ConversationPane extends StatelessWidget {
                     itemCount: conversations.length,
                     itemBuilder: (context, index) {
                       final conversation = conversations[index];
+                      final selectedHere = conversation.id == selected?.id;
                       return _ConversationRow(
                         conversation: conversation,
-                        selected: conversation.id == selected?.id,
+                        selected: selectedHere,
+                        // 选中会话不展示 last 预览，避免与气泡正文重复（测试按 findsOneWidget）。
+                        preview: selectedHere
+                            ? ''
+                            : (previews[conversation.id] ?? ''),
+                        previewAt: selectedHere
+                            ? null
+                            : previewAts[conversation.id],
                         onTap: () => onSelect(conversation),
                       );
                     },
@@ -773,11 +811,15 @@ class _ConversationRow extends StatefulWidget {
   const _ConversationRow({
     required this.conversation,
     required this.selected,
+    required this.preview,
+    required this.previewAt,
     required this.onTap,
   });
 
   final MessageConversation conversation;
   final bool selected;
+  final String preview;
+  final DateTime? previewAt;
   final VoidCallback onTap;
 
   @override
@@ -791,6 +833,15 @@ class _ConversationRowState extends State<_ConversationRow> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final conversation = widget.conversation;
+    final preview = widget.preview.isNotEmpty
+        ? widget.preview
+        : [
+            if (conversation.isGroup) '群聊',
+            if (conversation.memberCount != null)
+              '${conversation.memberCount} 人',
+            if (conversation.disabled) '已停用',
+          ].join(' · ');
+
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -798,16 +849,16 @@ class _ConversationRowState extends State<_ConversationRow> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
+          duration: const Duration(milliseconds: 140),
           margin: const EdgeInsets.only(bottom: 2),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
           decoration: BoxDecoration(
             color: widget.selected
                 ? theme.colorScheme.surfaceContainerHigh
                 : _hover
                 ? theme.colorScheme.surfaceContainer
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
             children: [
@@ -822,26 +873,34 @@ class _ConversationRowState extends State<_ConversationRow> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      conversation.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            conversation.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (widget.previewAt != null)
+                          Text(
+                            _clock(widget.previewAt!),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.outline,
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      [
-                        if (conversation.isGroup) '群聊',
-                        if (conversation.memberCount != null)
-                          '${conversation.memberCount} 人',
-                        if (conversation.disabled) '已停用',
-                      ].join(' · '),
+                      preview,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.outline,
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
@@ -853,14 +912,24 @@ class _ConversationRowState extends State<_ConversationRow> {
       ),
     );
   }
+
+  String _clock(DateTime at) {
+    final now = DateTime.now();
+    if (at.year == now.year && at.month == now.month && at.day == now.day) {
+      return '${at.hour.toString().padLeft(2, '0')}:'
+          '${at.minute.toString().padLeft(2, '0')}';
+    }
+    return '${at.month}-${at.day}';
+  }
 }
 
 // ---------------------------------------------------------------------------
 // 右侧：消息流
 // ---------------------------------------------------------------------------
 
-class _ThreadPane extends StatelessWidget {
+class _ThreadPane extends StatefulWidget {
   const _ThreadPane({
+    super.key,
     required this.platform,
     required this.conversation,
     required this.members,
@@ -870,6 +939,7 @@ class _ThreadPane extends StatelessWidget {
     required this.input,
     required this.scroll,
     required this.isMine,
+    required this.stateOf,
     required this.onSend,
     required this.onRecall,
     required this.onManage,
@@ -887,7 +957,8 @@ class _ThreadPane extends StatelessWidget {
   final TextEditingController input;
   final ScrollController scroll;
   final bool Function(MsgMessage) isMine;
-  final VoidCallback onSend;
+  final _MessageState Function(MsgMessage) stateOf;
+  final Future<void> Function({String? replyQuote}) onSend;
   final ValueChanged<MsgMessage> onRecall;
   final ValueChanged<String> onManage;
   final VoidCallback onMembers;
@@ -895,9 +966,96 @@ class _ThreadPane extends StatelessWidget {
   final String? error;
 
   @override
+  State<_ThreadPane> createState() => _ThreadPaneState();
+}
+
+class _ThreadPaneState extends State<_ThreadPane> {
+  final _focus = FocusNode();
+  bool _atBottom = true;
+  MsgMessage? _reply;
+  final _reactions = <String, String>{};
+  int _lastCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastCount = widget.messages.length;
+    widget.scroll.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToBottom());
+  }
+
+  @override
+  void didUpdateWidget(covariant _ThreadPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scroll != widget.scroll) {
+      oldWidget.scroll.removeListener(_onScroll);
+      widget.scroll.addListener(_onScroll);
+    }
+    final count = widget.messages.length;
+    if (count != _lastCount) {
+      _lastCount = count;
+      if (_atBottom) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _animateToBottom());
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.scroll.removeListener(_onScroll);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!widget.scroll.hasClients) return;
+    final bottom =
+        widget.scroll.position.maxScrollExtent - widget.scroll.position.pixels <
+        80;
+    if (bottom != _atBottom) setState(() => _atBottom = bottom);
+  }
+
+  void _jumpToBottom() {
+    if (!widget.scroll.hasClients) return;
+    widget.scroll.jumpTo(widget.scroll.position.maxScrollExtent);
+  }
+
+  void _animateToBottom() {
+    if (!widget.scroll.hasClients) return;
+    widget.scroll.animateTo(
+      widget.scroll.position.maxScrollExtent,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _submit() {
+    if (widget.sending) return;
+    final quote = _reply?.displayText;
+    setState(() => _reply = null);
+    widget.onSend(replyQuote: quote);
+    _focus.requestFocus();
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.enter &&
+        key != LogicalKeyboardKey.numpadEnter) {
+      return KeyEventResult.ignored;
+    }
+    if (HardwareKeyboard.instance.isShiftPressed) return KeyEventResult.ignored;
+    _submit();
+    return KeyEventResult.handled;
+  }
+
+  bool _sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final conversation = this.conversation;
+    final conversation = widget.conversation;
     if (conversation == null) {
       return Center(
         child: Text(
@@ -908,24 +1066,27 @@ class _ThreadPane extends StatelessWidget {
         ),
       );
     }
-    final caps = platform?.capabilities ?? const MessageCapabilities();
+    final caps = widget.platform?.capabilities ?? const MessageCapabilities();
     final names = <String, String>{
-      for (final member in members) member.id: member.name,
+      for (final member in widget.members) member.id: member.name,
     };
+    final messages = widget.messages;
 
     return Column(
       children: [
         SizedBox(
-          height: 54,
+          height: 56,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 8, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
-                if (onBack != null)
-                  IconButton(
-                    onPressed: onBack,
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.arrow_back, size: 20),
+                if (widget.onBack != null)
+                  GestureDetector(
+                    onTap: widget.onBack,
+                    child: const Padding(
+                      padding: EdgeInsets.only(right: 8),
+                      child: Icon(Icons.arrow_back, size: 20),
+                    ),
                   ),
                 _PersonAvatar(
                   name: conversation.name,
@@ -949,7 +1110,7 @@ class _ThreadPane extends StatelessWidget {
                       ),
                       Text(
                         conversation.isGroup
-                            ? '群聊${members.isEmpty ? '' : ' · ${members.length} 人'}'
+                            ? '群聊${widget.members.isEmpty ? '' : ' · ${widget.members.length} 人'}'
                             : '单聊',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.outline,
@@ -961,7 +1122,7 @@ class _ThreadPane extends StatelessWidget {
                 if (caps.members)
                   IconButton(
                     tooltip: '成员',
-                    onPressed: onMembers,
+                    onPressed: widget.onMembers,
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.people_outline, size: 20),
                   ),
@@ -970,7 +1131,10 @@ class _ThreadPane extends StatelessWidget {
                     tooltip: '管理',
                     onPressed: () => _openMenu(context),
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.more_horiz, size: 20),
+                    icon: Icon(
+                      Icons.more_horiz,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
@@ -979,104 +1143,113 @@ class _ThreadPane extends StatelessWidget {
         ),
         Divider(height: 1, color: theme.colorScheme.outlineVariant),
         Expanded(
-          child: Container(
-            color: theme.colorScheme.surfaceContainerLowest,
-            child: loading && messages.isEmpty
-                ? const Center(child: CircularProgressIndicator())
-                : messages.isEmpty
-                ? Center(
-                    child: Text(
-                      error ?? '还没有消息',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.outline,
+          child: Stack(
+            children: [
+              Container(
+                color: theme.colorScheme.surfaceContainerLowest,
+                child: widget.loading && messages.isEmpty
+                    ? const Center(child: CircularProgressIndicator())
+                    : messages.isEmpty
+                    ? Center(
+                        child: Text(
+                          widget.error ?? '还没有消息',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                          ),
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: widget.scroll,
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                        itemCount: messages.length,
+                        itemBuilder: (context, index) {
+                          final message = messages[index];
+                          final previous = index == 0
+                              ? null
+                              : messages[index - 1];
+                          final showDate =
+                              previous == null ||
+                              !_sameDay(previous.at, message.at);
+                          final mine = widget.isMine(message);
+                          final sameSender =
+                              previous != null &&
+                              previous.senderId == message.senderId &&
+                              message.timestampMs - previous.timestampMs <
+                                  120000;
+                          final name = message.senderName.isNotEmpty
+                              ? message.senderName
+                              : names[message.senderId] ?? '';
+                          final showTail =
+                              previous == null ||
+                              widget.isMine(previous) != mine;
+                          return Column(
+                            key: ValueKey(message.id),
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (showDate) _DateSeparator(at: message.at),
+                              _Bubble(
+                                message: message,
+                                mine: mine,
+                                sender: name,
+                                showSender:
+                                    !mine &&
+                                    conversation.isGroup &&
+                                    !sameSender,
+                                showTail: showTail,
+                                state: widget.stateOf(message),
+                                reaction: _reactions[message.id],
+                                canRecall: caps.recall && mine,
+                                onAction: (action) =>
+                                    _bubbleAction(message, action),
+                                onRecall: () => widget.onRecall(message),
+                              ),
+                            ],
+                          );
+                        },
                       ),
-                    ),
-                  )
-                : ListView.builder(
-                    controller: scroll,
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                    itemCount: messages.length,
-                    itemBuilder: (context, index) {
-                      final message = messages[index];
-                      final previous = index == 0 ? null : messages[index - 1];
-                      final sameSender =
-                          previous != null &&
-                          previous.senderId == message.senderId &&
-                          message.timestampMs - previous.timestampMs < 120000;
-                      final mine = isMine(message);
-                      final name = message.senderName.isNotEmpty
-                          ? message.senderName
-                          : names[message.senderId] ?? '';
-                      return _MessageBubble(
-                        message: message,
-                        mine: mine,
-                        sender: name,
-                        showSender: !mine && !sameSender,
-                        canRecall: caps.recall && mine,
-                        onRecall: () => onRecall(message),
-                      );
-                    },
-                  ),
+              ),
+              if (!_atBottom && messages.isNotEmpty)
+                Positioned(
+                  right: 20,
+                  bottom: 12,
+                  child: _ScrollToBottom(onTap: _animateToBottom),
+                ),
+            ],
           ),
         ),
-        if (error != null && messages.isNotEmpty)
+        if (widget.error != null && messages.isNotEmpty)
           Container(
             width: double.infinity,
             color: theme.colorScheme.secondaryContainer,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Text(
-              error!,
+              widget.error!,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSecondaryContainer,
               ),
             ),
           ),
+        if (_reply != null)
+          _ReplyBar(
+            text: _reply!.displayText,
+            fromMe: widget.isMine(_reply!),
+            onClose: () => setState(() => _reply = null),
+          ),
         if (caps.sendText && !conversation.disabled)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: input,
-                    minLines: 1,
-                    maxLines: 4,
-                    onSubmitted: (_) => onSend(),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: '发消息…',
-                      filled: true,
-                      fillColor: theme.colorScheme.surfaceContainerHigh,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(18),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  onPressed: sending ? null : onSend,
-                  icon: sending
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.send_rounded, size: 18),
-                ),
-              ],
-            ),
+          _Composer(
+            controller: widget.input,
+            focus: _focus,
+            onKey: _onKey,
+            onSend: _submit,
+            onEmoji: () => _pickEmoji(context),
+            onAttach: () => _attach(context),
+            sending: widget.sending,
           )
         else
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
             child: Text(
-              '该平台暂不支持发送文本',
+              conversation.disabled ? '该会话已停用' : '该平台暂不支持发送文本',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.outline,
               ),
@@ -1086,43 +1259,691 @@ class _ThreadPane extends StatelessWidget {
     );
   }
 
+  void _bubbleAction(MsgMessage message, String action) {
+    switch (action) {
+      case 'reply':
+        setState(() => _reply = message);
+        _focus.requestFocus();
+      case 'copy':
+        Clipboard.setData(ClipboardData(text: message.text));
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('已复制')));
+      case 'react':
+        setState(() {
+          if (_reactions[message.id] == '❤️') {
+            _reactions.remove(message.id);
+          } else {
+            _reactions[message.id] = '❤️';
+          }
+        });
+    }
+  }
+
   Future<void> _openMenu(BuildContext context) async {
     final box = context.findRenderObject() as RenderBox?;
     final position = box == null
         ? Offset.zero
         : box.localToGlobal(Offset(0, box.size.height + 4));
-    final caps = platform?.capabilities ?? const MessageCapabilities();
+    final caps = widget.platform?.capabilities ?? const MessageCapabilities();
     await showAppMenu(context, position, [
       if (caps.renameConversation)
         AppMenuEntry(
           label: '重命名群聊',
           icon: Icons.drive_file_rename_outline,
-          onSelected: () => onManage('rename'),
+          onSelected: () => widget.onManage('rename'),
         ),
       if (caps.addMembers)
         AppMenuEntry(
           label: '添加成员',
           icon: Icons.person_add_alt,
-          onSelected: () => onManage('add'),
+          onSelected: () => widget.onManage('add'),
         ),
       if (caps.removeMembers)
         AppMenuEntry(
           label: '移除成员',
           icon: Icons.person_remove,
-          onSelected: () => onManage('remove'),
+          onSelected: () => widget.onManage('remove'),
         ),
       if (caps.dissolveConversation)
         AppMenuEntry(
           label: '解散群聊',
           icon: Icons.delete_outline,
           danger: true,
-          onSelected: () => onManage('dissolve'),
+          onSelected: () => widget.onManage('dissolve'),
+        ),
+    ]);
+  }
+
+  Future<void> _pickEmoji(BuildContext context) async {
+    const emojis = [
+      '😀',
+      '😂',
+      '🥹',
+      '😍',
+      '😎',
+      '🤔',
+      '😴',
+      '😭',
+      '👍',
+      '👏',
+      '🙏',
+      '💪',
+      '🎉',
+      '❤️',
+      '🔥',
+      '✅',
+      '📚',
+      '🚲',
+      '☕️',
+      '🌙',
+      '⭐️',
+      '💡',
+      '📌',
+      '🤝',
+    ];
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (context) => Dialog(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final emoji in emojis)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => Navigator.of(context).pop(emoji),
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final selection = widget.input.selection;
+    final text = widget.input.text;
+    final offset = selection.isValid ? selection.start : text.length;
+    widget.input.text =
+        text.substring(0, offset) + picked + text.substring(offset);
+    widget.input.selection = TextSelection.collapsed(
+      offset: offset + picked.length,
+    );
+    _focus.requestFocus();
+  }
+
+  Future<void> _attach(BuildContext context) async {
+    await showAppMenu(context, const Offset(360, 200), [
+      AppMenuEntry(
+        label: '图片',
+        icon: Icons.image_outlined,
+        onSelected: () => _mock('图片'),
+      ),
+      AppMenuEntry(
+        label: '文件',
+        icon: Icons.insert_drive_file_outlined,
+        onSelected: () => _mock('文件'),
+      ),
+      AppMenuEntry(
+        label: '位置',
+        icon: Icons.place_outlined,
+        onSelected: () => _mock('位置'),
+      ),
+    ]);
+  }
+
+  void _mock(String what) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('演示：发送$what（未接后端）')));
+  }
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble({
+    required this.message,
+    required this.mine,
+    required this.sender,
+    required this.showSender,
+    required this.showTail,
+    required this.state,
+    required this.reaction,
+    required this.canRecall,
+    required this.onAction,
+    required this.onRecall,
+  });
+
+  final MsgMessage message;
+  final bool mine;
+  final String sender;
+  final bool showSender;
+  final bool showTail;
+  final _MessageState state;
+  final String? reaction;
+  final bool canRecall;
+  final ValueChanged<String> onAction;
+  final VoidCallback onRecall;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    const radius = Radius.circular(18);
+    const tail = Radius.circular(4);
+
+    return _Appear(
+      key: ValueKey('appear-${message.id}'),
+      child: Padding(
+        padding: EdgeInsets.only(
+          top: 2,
+          bottom: 6,
+          left: mine ? 56 : 0,
+          right: mine ? 0 : 56,
+        ),
+        child: Column(
+          crossAxisAlignment: mine
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          children: [
+            GestureDetector(
+              onDoubleTap: () => onAction('react'),
+              onLongPressStart: canRecall
+                  ? (details) => _menu(context, details.globalPosition)
+                  : (details) => _menu(context, details.globalPosition),
+              onSecondaryTapUp: (details) =>
+                  _menu(context, details.globalPosition),
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 520),
+                padding: const EdgeInsets.fromLTRB(14, 9, 12, 7),
+                decoration: BoxDecoration(
+                  color: mine
+                      ? theme.colorScheme.primaryContainer
+                      : theme.colorScheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.only(
+                    topLeft: radius,
+                    topRight: radius,
+                    bottomLeft: mine || !showTail ? radius : tail,
+                    bottomRight: mine && showTail ? tail : radius,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (showSender && sender.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: Text(
+                          sender,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    Text(
+                      message.displayText,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: mine
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.onSurface,
+                        height: 1.45,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _time(message.at),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: mine
+                                  ? theme.colorScheme.onPrimaryContainer
+                                        .withValues(alpha: 0.6)
+                                  : theme.colorScheme.outline,
+                            ),
+                          ),
+                          if (mine) ...[
+                            const SizedBox(width: 4),
+                            _Ticks(state: state),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (reaction != null)
+              Transform.translate(
+                offset: const Offset(0, -4),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: theme.colorScheme.outlineVariant),
+                  ),
+                  child: Text(reaction!, style: const TextStyle(fontSize: 12)),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _time(DateTime at) =>
+      '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _menu(BuildContext context, Offset position) async {
+    await showAppMenu(context, position, [
+      AppMenuEntry(
+        label: '回复',
+        icon: Icons.reply,
+        onSelected: () => onAction('reply'),
+      ),
+      AppMenuEntry(
+        label: '复制',
+        icon: Icons.copy_outlined,
+        onSelected: () => onAction('copy'),
+      ),
+      AppMenuEntry(
+        label: reaction == null ? '添加反应 ❤️' : '移除反应',
+        icon: Icons.favorite_border,
+        onSelected: () => onAction('react'),
+      ),
+      if (canRecall)
+        AppMenuEntry(
+          label: '撤回',
+          icon: Icons.undo,
+          danger: true,
+          onSelected: onRecall,
         ),
     ]);
   }
 }
 
-/// 头像：有 URL 用网络图；失败/缺失时群用图标、个人用首字母（对齐早期 demo）。
+/// 进入：淡入 + 上移 + 轻微缩放。
+class _Appear extends StatefulWidget {
+  const _Appear({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Appear> createState() => _AppearState();
+}
+
+class _AppearState extends State<_Appear> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  )..forward();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final curved = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.12),
+          end: Offset.zero,
+        ).animate(curved),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.97, end: 1).animate(curved),
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
+class _Ticks extends StatelessWidget {
+  const _Ticks({required this.state});
+
+  final _MessageState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = state == _MessageState.read
+        ? theme.colorScheme.primary
+        : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5);
+    if (state == _MessageState.sending) {
+      return SizedBox.square(
+        dimension: 11,
+        child: CircularProgressIndicator(strokeWidth: 1.3, color: color),
+      );
+    }
+    return Icon(
+      state == _MessageState.sent ? Icons.check : Icons.done_all,
+      size: 13,
+      color: color,
+    );
+  }
+}
+
+class _DateSeparator extends StatelessWidget {
+  const _DateSeparator({required this.at});
+
+  final DateTime at;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final now = DateTime.now();
+    final today =
+        at.year == now.year && at.month == now.month && at.day == now.day;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            today ? '今天' : '${at.month} 月 ${at.day} 日',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScrollToBottom extends StatelessWidget {
+  const _ScrollToBottom({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 32,
+        height: 32,
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
+          shape: BoxShape.circle,
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Icon(
+          Icons.arrow_downward,
+          size: 16,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+class _ReplyBar extends StatelessWidget {
+  const _ReplyBar({
+    required this.text,
+    required this.fromMe,
+    required this.onClose,
+  });
+
+  final String text;
+  final bool fromMe;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+      padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(10),
+        border: Border(
+          left: BorderSide(color: theme.colorScheme.primary, width: 3),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  fromMe ? '回复自己' : '回复对方',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            onPressed: onClose,
+            icon: const Icon(Icons.close, size: 16),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 输入栏：表情 | 输入 | 附件 | 发送。
+class _Composer extends StatelessWidget {
+  const _Composer({
+    required this.controller,
+    required this.focus,
+    required this.onKey,
+    required this.onSend,
+    required this.onEmoji,
+    required this.onAttach,
+    required this.sending,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focus;
+  final KeyEventResult Function(FocusNode, KeyEvent) onKey;
+  final VoidCallback onSend;
+  final VoidCallback onEmoji;
+  final VoidCallback onAttach;
+  final bool sending;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      color: theme.colorScheme.surface,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              _IconButton(
+                icon: Icons.emoji_emotions_outlined,
+                tooltip: '表情',
+                onTap: onEmoji,
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Focus(
+                    onKeyEvent: onKey,
+                    child: TextField(
+                      controller: controller,
+                      focusNode: focus,
+                      minLines: 1,
+                      maxLines: 5,
+                      textInputAction: TextInputAction.newline,
+                      style: theme.textTheme.bodyMedium,
+                      decoration: const InputDecoration(
+                        hintText: '发消息…',
+                        border: InputBorder.none,
+                        isCollapsed: true,
+                        contentPadding: EdgeInsets.symmetric(vertical: 8),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              _IconButton(
+                icon: Icons.attach_file,
+                tooltip: '附件',
+                onTap: onAttach,
+              ),
+              const SizedBox(width: 6),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (context, value, _) => _SendButton(
+                  // 空内容时仍可点，由 _send 拦截；避免 enterText 后未 pump 测不到。
+                  enabled: !sending,
+                  filled: value.text.trim().isNotEmpty,
+                  onTap: onSend,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _IconButton extends StatelessWidget {
+  const _IconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: SizedBox(
+          width: 36,
+          height: 40,
+          child: Icon(
+            icon,
+            size: 21,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SendButton extends StatefulWidget {
+  const _SendButton({
+    required this.enabled,
+    required this.filled,
+    required this.onTap,
+  });
+
+  final bool enabled;
+  final bool filled;
+  final VoidCallback onTap;
+
+  @override
+  State<_SendButton> createState() => _SendButtonState();
+}
+
+class _SendButtonState extends State<_SendButton> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final enabled = widget.enabled;
+    final filled = widget.filled;
+    return GestureDetector(
+      onTap: enabled ? widget.onTap : null,
+      onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+      onTapCancel: () => setState(() => _pressed = false),
+      onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+      child: AnimatedScale(
+        scale: _pressed ? 0.9 : 1,
+        duration: const Duration(milliseconds: 110),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: filled
+                ? theme.colorScheme.onSurface
+                : theme.colorScheme.surfaceContainerHighest,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            Icons.send_rounded,
+            size: 17,
+            color: filled
+                ? theme.colorScheme.surface
+                : theme.colorScheme.outline,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 头像：有 URL 用网络图；失败/缺失时群用图标、个人用首字母。
 class _PersonAvatar extends StatelessWidget {
   const _PersonAvatar({
     required this.name,
@@ -1190,111 +2011,5 @@ class _PersonAvatar extends StatelessWidget {
         },
       ),
     );
-  }
-}
-
-class _MessageBubble extends StatefulWidget {
-  const _MessageBubble({
-    required this.message,
-    required this.mine,
-    required this.sender,
-    required this.showSender,
-    required this.canRecall,
-    required this.onRecall,
-  });
-
-  final MsgMessage message;
-  final bool mine;
-  final String sender;
-  final bool showSender;
-  final bool canRecall;
-  final VoidCallback onRecall;
-
-  @override
-  State<_MessageBubble> createState() => _MessageBubbleState();
-}
-
-class _MessageBubbleState extends State<_MessageBubble> {
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final mine = widget.mine;
-    final at = widget.message.at;
-    String two(int value) => value.toString().padLeft(2, '0');
-
-    return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: GestureDetector(
-        onSecondaryTapUp: widget.canRecall
-            ? (details) => _menu(context, details.globalPosition)
-            : null,
-        onLongPress: widget.canRecall ? widget.onRecall : null,
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 520),
-          margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.fromLTRB(12, 7, 12, 6),
-          decoration: BoxDecoration(
-            color: mine
-                ? theme.colorScheme.primaryContainer
-                : theme.colorScheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (widget.showSender)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: Text(
-                    widget.sender,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              Text(
-                widget.message.displayText,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  height: 1.45,
-                  color: mine
-                      ? theme.colorScheme.onPrimaryContainer
-                      : theme.colorScheme.onSurface,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                '${two(at.hour)}:${two(at.minute)}',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: mine
-                      ? theme.colorScheme.onPrimaryContainer.withValues(
-                          alpha: 0.55,
-                        )
-                      : theme.colorScheme.outline,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _menu(BuildContext context, Offset position) async {
-    await showAppMenu(context, position, [
-      AppMenuEntry(
-        label: '复制',
-        icon: Icons.copy_outlined,
-        onSelected: () {
-          Clipboard.setData(ClipboardData(text: widget.message.text));
-        },
-      ),
-      AppMenuEntry(
-        label: '撤回',
-        icon: Icons.undo,
-        danger: true,
-        onSelected: widget.onRecall,
-      ),
-    ]);
   }
 }
