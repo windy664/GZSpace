@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
-import 'package:gpt_markdown/gpt_markdown.dart';
+import 'package:live_markdown_editor/live_markdown_editor.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_menu.dart';
@@ -549,68 +549,58 @@ class _MarkdownEditor extends StatefulWidget {
 }
 
 class _MarkdownEditorState extends State<_MarkdownEditor> {
-  List<String> _blocks = const [];
-  int? _editing;
-  TextEditingController? _block;
-  final _blockFocus = FocusNode();
+  late final MarkdownEditorController _controller = MarkdownEditorController(
+    text: widget.node?.content ?? '',
+  );
+  MarkdownEditorMode _mode = MarkdownEditorMode.live;
+  String? _loadedId;
+  String _lastText = '';
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadedId = widget.node?.id;
+    _lastText = _controller.text;
+    _controller.addListener(_onChanged);
   }
 
   @override
   void didUpdateWidget(covariant _MarkdownEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.node?.id != widget.node?.id) {
-      _commit();
-      _load();
+    if (widget.node?.id != _loadedId) {
+      _loadedId = widget.node?.id;
+      _controller
+        ..text = widget.node?.content ?? ''
+        ..mode = _mode;
+      _lastText = _controller.text;
     }
   }
 
   @override
   void dispose() {
-    _block?.dispose();
-    _blockFocus.dispose();
+    _controller
+      ..removeListener(_onChanged)
+      ..dispose();
     super.dispose();
   }
 
-  void _load() {
-    final content = widget.node?.content ?? '';
-    _blocks = content
-        .split(RegExp(r'\n\s*\n'))
-        .map((block) => block.trimLeft())
-        .where((block) => block.isNotEmpty)
-        .toList();
-    _editing = null;
-    _block?.dispose();
-    _block = null;
-    if (mounted) setState(() {});
+  void _onChanged() {
+    if (_controller.text == _lastText) return;
+    _lastText = _controller.text;
+    widget.onChanged(_lastText);
   }
 
-  void _startEdit(int index) {
-    if (_editing == index) return;
-    _commit();
-    setState(() {
-      _editing = index;
-      _block = TextEditingController(text: _blocks[index]);
-      _block!.selection = TextSelection.collapsed(
-        offset: _blocks[index].length,
-      );
-    });
-  }
-
-  void _commit() {
-    final index = _editing;
-    final controller = _block;
-    if (index == null || controller == null || index >= _blocks.length) return;
-    _blocks = [..._blocks]..[index] = controller.text;
-    _editing = null;
-    controller.dispose();
-    _block = null;
-    widget.onChanged(_blocks.join('\n\n'));
-    if (mounted) setState(() {});
+  /// 导出当前笔记（源码原文，不丢标记）。
+  Future<void> _export() async {
+    final node = widget.node;
+    if (node == null) return;
+    final location = await getSaveLocation(suggestedName: node.name);
+    if (location == null || !mounted) return;
+    await File(location.path).writeAsString(_controller.text, flush: true);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('已导出到 ${location.path}')));
   }
 
   @override
@@ -632,7 +622,7 @@ class _MarkdownEditorState extends State<_MarkdownEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 2),
+          padding: const EdgeInsets.fromLTRB(24, 16, 12, 2),
           child: Row(
             children: [
               Expanded(
@@ -674,220 +664,125 @@ class _MarkdownEditorState extends State<_MarkdownEditor> {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Text(
-            '点击任意段落进入编辑，其余部分保持渲染 · 演示数据未接后端',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.outline,
-            ),
+          child: Row(
+            children: [
+              Text(
+                'Obsidian 式实时预览：光标所在处显示源码，其余渲染',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
+              ),
+              const Spacer(),
+              _ModeChip(
+                label: '实时',
+                selected: _mode == MarkdownEditorMode.live,
+                onTap: () => _setMode(MarkdownEditorMode.live),
+              ),
+              _ModeChip(
+                label: '源码',
+                selected: _mode == MarkdownEditorMode.raw,
+                onTap: () => _setMode(MarkdownEditorMode.raw),
+              ),
+              _ModeChip(
+                label: '阅读',
+                selected: _mode == MarkdownEditorMode.read,
+                onTap: () => _setMode(MarkdownEditorMode.read),
+              ),
+            ],
           ),
         ),
         _FormatBar(
-          enabled: _editing != null,
-          onWrap: (before, after) => _wrap(before, after),
-          onPrefix: (prefix) => _prefix(prefix),
-          onDone: _commit,
+          enabled: _mode != MarkdownEditorMode.read,
+          onCommand: (command) {
+            _controller.execute(command);
+            _controller.mode = MarkdownEditorMode.live;
+            if (_mode != MarkdownEditorMode.live) {
+              _setMode(MarkdownEditorMode.live);
+            }
+          },
         ),
         Divider(height: 1, color: theme.colorScheme.outlineVariant),
         Expanded(
-          child: _blocks.isEmpty
-              ? Center(
-                  child: TextButton.icon(
-                    onPressed: () {
-                      setState(() => _blocks = ['']);
-                      _startEdit(0);
-                    },
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('开始写'),
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-                  itemCount: _blocks.length,
-                  itemBuilder: (context, index) {
-                    if (index == _editing) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Focus(
-                          child: TextField(
-                            controller: _block,
-                            focusNode: _blockFocus,
-                            autofocus: true,
-                            minLines: 1,
-                            maxLines: null,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              height: 1.7,
-                              fontFamily: 'monospace',
-                            ),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              filled: true,
-                              fillColor: theme.colorScheme.surfaceContainerLow,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide(
-                                  color: theme.colorScheme.outlineVariant,
-                                ),
-                              ),
-                            ),
-                            contextMenuBuilder: (context, state) {
-                              return AdaptiveTextSelectionToolbar.buttonItems(
-                                anchors: state.contextMenuAnchors,
-                                buttonItems: [
-                                  ContextMenuButtonItem(
-                                    label: '加粗',
-                                    onPressed: () {
-                                      state.hideToolbar();
-                                      _wrap('**', '**');
-                                    },
-                                  ),
-                                  ContextMenuButtonItem(
-                                    label: '斜体',
-                                    onPressed: () {
-                                      state.hideToolbar();
-                                      _wrap('*', '*');
-                                    },
-                                  ),
-                                  ContextMenuButtonItem(
-                                    label: '高亮',
-                                    onPressed: () {
-                                      state.hideToolbar();
-                                      _wrap('==', '==');
-                                    },
-                                  ),
-                                  ContextMenuButtonItem(
-                                    label: '行内代码',
-                                    onPressed: () {
-                                      state.hideToolbar();
-                                      _wrap('`', '`');
-                                    },
-                                  ),
-                                  ContextMenuButtonItem(
-                                    label: '复制',
-                                    onPressed: () {
-                                      state.hideToolbar();
-                                      final value = state.textEditingValue;
-                                      Clipboard.setData(
-                                        ClipboardData(
-                                          text: value.selection.textInside(
-                                            value.text,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                  ContextMenuButtonItem(
-                                    label: '完成',
-                                    onPressed: () {
-                                      state.hideToolbar();
-                                      _commit();
-                                    },
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-                        ),
-                      );
-                    }
-                    return MouseRegion(
-                      cursor: SystemMouseCursors.text,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _startEdit(index),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: GptMarkdown(
-                            _blocks[index],
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              height: 1.75,
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
+          child: LiveMarkdownEditor(
+            controller: _controller,
+            onChanged: (value) => widget.onChanged(value),
+            onLinkTap: (_) {},
+            theme: theme.brightness == Brightness.dark
+                ? MarkdownEditorThemeData.dark()
+                : MarkdownEditorThemeData.light(),
+          ),
         ),
       ],
     );
   }
 
-  /// 导出当前笔记（先把正在编辑的块写回，避免导出旧内容）。
-  Future<void> _export() async {
-    _commit();
-    final node = widget.node;
-    if (node == null) return;
-    final location = await getSaveLocation(suggestedName: node.name);
-    if (location == null || !mounted) return;
-    await File(location.path).writeAsString(node.content, flush: true);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('已导出到 ${location.path}')));
-  }
-
-  void _wrap(String before, String after) {
-    final controller = _block;
-    if (controller == null) return;
-    final value = controller.value;
-    final selection = value.selection;
-    if (!selection.isValid) return;
-    final text = value.text;
-    final selected = selection.textInside(text);
-    final replacement = '$before$selected$after';
-    controller.value = TextEditingValue(
-      text: text.replaceRange(selection.start, selection.end, replacement),
-      selection: TextSelection(
-        baseOffset: selection.start,
-        extentOffset: selection.start + replacement.length,
-      ),
-    );
-    _blockFocus.requestFocus();
-  }
-
-  void _prefix(String prefix) {
-    final controller = _block;
-    if (controller == null) return;
-    final value = controller.value;
-    final text = value.text;
-    final selection = value.selection;
-    if (!selection.isValid) return;
-    final lineStart = text.lastIndexOf('\n', selection.start - 1) + 1;
-    controller.value = TextEditingValue(
-      text: text.replaceRange(lineStart, lineStart, prefix),
-      selection: TextSelection.collapsed(
-        offset: selection.start + prefix.length,
-      ),
-    );
-    _blockFocus.requestFocus();
+  void _setMode(MarkdownEditorMode mode) {
+    setState(() {
+      _mode = mode;
+      _controller.mode = mode;
+    });
   }
 }
 
-class _FormatBar extends StatelessWidget {
-  const _FormatBar({
-    required this.enabled,
-    required this.onWrap,
-    required this.onPrefix,
-    required this.onDone,
+class _ModeChip extends StatelessWidget {
+  const _ModeChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
   });
 
-  final bool enabled;
-  final void Function(String before, String after) onWrap;
-  final ValueChanged<String> onPrefix;
-  final VoidCallback onDone;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    Widget button(IconData icon, String tooltip, VoidCallback onTap) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: selected
+                ? theme.colorScheme.onSurface
+                : theme.colorScheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: selected
+                  ? theme.colorScheme.surface
+                  : theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FormatBar extends StatelessWidget {
+  const _FormatBar({required this.enabled, required this.onCommand});
+
+  final bool enabled;
+  final ValueChanged<MarkdownCommand> onCommand;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget button(IconData icon, String tooltip, MarkdownCommand command) {
       final color = enabled
           ? theme.colorScheme.onSurfaceVariant
           : theme.colorScheme.outline.withValues(alpha: 0.4);
       return Tooltip(
-        message: enabled ? tooltip : '先点击一个段落再使用',
+        message: enabled ? tooltip : '先点一下正文',
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          onTap: enabled ? onTap : null,
+          onTap: enabled ? () => onCommand(command) : null,
           child: SizedBox(
             width: 34,
             height: 34,
@@ -909,22 +804,35 @@ class _FormatBar extends StatelessWidget {
       child: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          button(Icons.format_bold, '加粗', () => onWrap('**', '**')),
-          button(Icons.format_italic, '斜体', () => onWrap('*', '*')),
-          button(Icons.format_strikethrough, '删除线', () => onWrap('~~', '~~')),
-          button(Icons.code, '行内代码', () => onWrap('`', '`')),
+          button(Icons.format_bold, '加粗', MarkdownCommand.bold),
+          button(Icons.format_italic, '斜体', MarkdownCommand.italic),
+          button(
+            Icons.format_strikethrough,
+            '删除线',
+            MarkdownCommand.strikethrough,
+          ),
+          button(Icons.highlight, '高亮', MarkdownCommand.highlight),
+          button(Icons.code, '行内代码', MarkdownCommand.inlineCode),
           divider(),
-          button(Icons.title, '一级标题', () => onPrefix('# ')),
-          button(Icons.text_fields, '二级标题', () => onPrefix('## ')),
+          button(Icons.title, '一级标题', MarkdownCommand.heading1),
+          button(Icons.text_fields, '二级标题', MarkdownCommand.heading2),
           divider(),
-          button(Icons.format_list_bulleted, '无序列表', () => onPrefix('- ')),
-          button(Icons.format_list_numbered, '有序列表', () => onPrefix('1. ')),
-          button(Icons.format_quote, '引用', () => onPrefix('> ')),
-          button(Icons.check_box_outlined, '待办', () => onPrefix('- [ ] ')),
+          button(
+            Icons.format_list_bulleted,
+            '无序列表',
+            MarkdownCommand.unorderedList,
+          ),
+          button(
+            Icons.format_list_numbered,
+            '有序列表',
+            MarkdownCommand.orderedList,
+          ),
+          button(Icons.format_quote, '引用', MarkdownCommand.blockquote),
+          button(Icons.check_box_outlined, '待办', MarkdownCommand.taskList),
           divider(),
-          button(Icons.link, '链接', () => onWrap('[', '](https://)')),
-          divider(),
-          button(Icons.check, '完成编辑', onDone),
+          button(Icons.link, '链接', MarkdownCommand.link),
+          button(Icons.horizontal_rule, '分隔线', MarkdownCommand.horizontalRule),
+          button(Icons.terminal, '代码块', MarkdownCommand.fencedCode),
         ],
       ),
     );
