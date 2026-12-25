@@ -58,7 +58,7 @@
 
 | 分类 | 张数 | 形态 |
 |---|---|---|
-| 办事大厅（一网通办类等） | 46+ | **表单**：`processId` 非空，URL 形如 `/bpm/r?wf_num=…&processId=…` |
+| 办事大厅（一网通办类等） | 48（2026-12-25 实测 total） | **表单**：`processId` 非空，URL 形如 `/bpm/r?wf_num=…&processId=…` |
 | 应用中心（业务应用类） | 12 | **跳转链接**：第三方系统，自带 SSO 入口 |
 | 学工事务（学工管理） | 6 | **跳转链接**：sm/n2c/ehall 子站 |
 
@@ -228,7 +228,7 @@ WebView 五端已统一（`webview_all`，API 兼容 `webview_flutter`）：
 
 1. 未登录/会话过期 → 后端自动 CAS 重登，接口仍 200；
 2. `affairs/tabs` 返回 3 个页签，数量与 `myPage` 一致；
-3. `affairs?tab=bsdt` 46 条、`yyzx` 12 条、`xgsw` 6 条（以当日数据为准）；
+3. `affairs?tab=bsdt` 48 条、`yyzx` 12 条、`xgsw` 6 条（以接口 total 为准）；
 4. `q=政审` 过滤后只剩名称/部门/分类命中的卡片；
 5. `POST affairs/{id}/launch` 返回的 URL 在无会话的浏览器里打开，
    能落到目标页而不是登录页；ST 复用第二次应失败（一次性）。
