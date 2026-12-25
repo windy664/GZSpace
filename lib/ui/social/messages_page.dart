@@ -1336,6 +1336,9 @@ class _ThreadPaneState extends State<_ThreadPane> {
     final names = <String, String>{
       for (final member in widget.members) member.id: member.name,
     };
+    final avatars = <String, String?>{
+      for (final member in widget.members) member.id: member.avatar,
+    };
     final messages = widget.messages;
 
     return Column(
@@ -1468,6 +1471,9 @@ class _ThreadPaneState extends State<_ThreadPane> {
                           final previous = index == 1
                               ? null
                               : messages[index - 2];
+                          final next = index < messages.length
+                              ? messages[index]
+                              : null;
                           final showDate =
                               previous == null ||
                               !_sameDay(previous.at, message.at);
@@ -1477,12 +1483,19 @@ class _ThreadPaneState extends State<_ThreadPane> {
                               previous.senderId == message.senderId &&
                               message.timestampMs - previous.timestampMs <
                                   120000;
+                          // TG：连续同发送者只在最后一条旁显示头像。
+                          final sameAsNext =
+                              next != null &&
+                              next.senderId == message.senderId &&
+                              next.timestampMs - message.timestampMs < 120000;
                           final name = message.senderName.isNotEmpty
                               ? message.senderName
                               : names[message.senderId] ?? '';
                           final showTail =
                               previous == null ||
                               widget.isMine(previous) != mine;
+                          final showAvatar =
+                              !mine && conversation.isGroup && !sameAsNext;
                           return Column(
                             key: ValueKey(message.id),
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1492,6 +1505,10 @@ class _ThreadPaneState extends State<_ThreadPane> {
                                 message: message,
                                 mine: mine,
                                 sender: name,
+                                avatarUrl: avatars[message.senderId],
+                                showAvatar: showAvatar,
+                                reserveAvatarSlot:
+                                    !mine && conversation.isGroup,
                                 showSender:
                                     !mine &&
                                     conversation.isGroup &&
@@ -1713,6 +1730,9 @@ class _Bubble extends StatelessWidget {
     required this.message,
     required this.mine,
     required this.sender,
+    required this.avatarUrl,
+    required this.showAvatar,
+    required this.reserveAvatarSlot,
     required this.showSender,
     required this.showTail,
     required this.state,
@@ -1725,6 +1745,13 @@ class _Bubble extends StatelessWidget {
   final MsgMessage message;
   final bool mine;
   final String sender;
+  final String? avatarUrl;
+
+  /// TG：群聊对方消息才显示头像；单聊 / 自己的消息不显示。
+  final bool showAvatar;
+
+  /// 群聊对方连续消息占位，避免气泡左右跳动。
+  final bool reserveAvatarSlot;
   final bool showSender;
   final bool showTail;
   final _MessageState state;
@@ -1738,105 +1765,129 @@ class _Bubble extends StatelessWidget {
     final theme = Theme.of(context);
     const radius = Radius.circular(18);
     const tail = Radius.circular(4);
+    const avatarSize = 34.0;
 
-    // 不做每条消息的进场动画：列表重建时 AnimationController 太多会卡。
+    final bubble = GestureDetector(
+      onDoubleTap: () => onAction('react'),
+      onLongPressStart: (details) => _menu(context, details.globalPosition),
+      onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 480),
+        padding: const EdgeInsets.fromLTRB(14, 9, 12, 7),
+        decoration: BoxDecoration(
+          color: mine
+              ? theme.colorScheme.primaryContainer
+              : theme.colorScheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.only(
+            topLeft: radius,
+            topRight: radius,
+            bottomLeft: mine || !showTail ? radius : tail,
+            bottomRight: mine && showTail ? tail : radius,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (showSender && sender.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text(
+                  sender,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            Text(
+              message.displayText,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: mine
+                    ? theme.colorScheme.onPrimaryContainer
+                    : theme.colorScheme.onSurface,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _time(message.at),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: mine
+                          ? theme.colorScheme.onPrimaryContainer.withValues(
+                              alpha: 0.6,
+                            )
+                          : theme.colorScheme.outline,
+                    ),
+                  ),
+                  if (mine) ...[const SizedBox(width: 4), _Ticks(state: state)],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final column = Column(
+      crossAxisAlignment: mine
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      children: [
+        bubble,
+        if (reaction != null)
+          Transform.translate(
+            offset: const Offset(0, -4),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: theme.colorScheme.outlineVariant),
+              ),
+              child: Text(reaction!, style: const TextStyle(fontSize: 12)),
+            ),
+          ),
+      ],
+    );
+
+    // TG：群聊对方消息左侧带头像（连续同人只在末条显示）；单聊/自己不带头像。
+    final body = reserveAvatarSlot
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              SizedBox(
+                width: avatarSize,
+                height: avatarSize,
+                child: showAvatar
+                    ? _PersonAvatar(
+                        name: sender.isNotEmpty ? sender : '?',
+                        url: avatarUrl,
+                        size: avatarSize,
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 8),
+              Flexible(child: column),
+            ],
+          )
+        : column;
+
     return Padding(
       key: ValueKey('bubble-${message.id}'),
       padding: EdgeInsets.only(
         top: 2,
         bottom: 6,
         left: mine ? 56 : 0,
-        right: mine ? 0 : 56,
+        right: mine ? 0 : (reserveAvatarSlot ? 40 : 56),
       ),
-      child: Column(
-        crossAxisAlignment: mine
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
-        children: [
-          GestureDetector(
-            onDoubleTap: () => onAction('react'),
-            onLongPressStart: canRecall
-                ? (details) => _menu(context, details.globalPosition)
-                : (details) => _menu(context, details.globalPosition),
-            onSecondaryTapUp: (details) =>
-                _menu(context, details.globalPosition),
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 520),
-              padding: const EdgeInsets.fromLTRB(14, 9, 12, 7),
-              decoration: BoxDecoration(
-                color: mine
-                    ? theme.colorScheme.primaryContainer
-                    : theme.colorScheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.only(
-                  topLeft: radius,
-                  topRight: radius,
-                  bottomLeft: mine || !showTail ? radius : tail,
-                  bottomRight: mine && showTail ? tail : radius,
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (showSender && sender.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 2),
-                      child: Text(
-                        sender,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  Text(
-                    message.displayText,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: mine
-                          ? theme.colorScheme.onPrimaryContainer
-                          : theme.colorScheme.onSurface,
-                      height: 1.45,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _time(message.at),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: mine
-                                ? theme.colorScheme.onPrimaryContainer
-                                      .withValues(alpha: 0.6)
-                                : theme.colorScheme.outline,
-                          ),
-                        ),
-                        if (mine) ...[
-                          const SizedBox(width: 4),
-                          _Ticks(state: state),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (reaction != null)
-            Transform.translate(
-              offset: const Offset(0, -4),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: theme.colorScheme.outlineVariant),
-                ),
-                child: Text(reaction!, style: const TextStyle(fontSize: 12)),
-              ),
-            ),
-        ],
+      child: Align(
+        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+        child: body,
       ),
     );
   }
