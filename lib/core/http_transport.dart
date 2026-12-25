@@ -42,6 +42,12 @@ class HttpTransport implements Ru41Transport {
   Uri _uri(String path, [Map<String, String>? query]) =>
       Uri.parse('$baseUrl$path').replace(queryParameters: query);
 
+  String _conversationPath(Map<String, dynamic> p, String suffix) {
+    final platform = Uri.encodeComponent('${p['platform']}');
+    final conversation = Uri.encodeComponent('${p['conversation_id']}');
+    return '/api/v1/messages/$platform/conversations/$conversation$suffix';
+  }
+
   /// 服务状态：worker 是否在线、事件游标。
   Future<dynamic> _status() async {
     final body = await _send('GET', _uri('/api/v1/status'));
@@ -123,6 +129,66 @@ class HttpTransport implements Ru41Transport {
       'todos.restore' => _todoAction(p, 'restore'),
       'todos.postpone' => _todoAction(p, 'postpone'),
       'todos.rename' => _todoAction(p, 'rename'),
+      'messages.platforms' => _send('GET', _uri('/api/v1/messages/platforms')),
+      'messages.conversations' => _send(
+        'GET',
+        _uri(
+          '/api/v1/messages/${Uri.encodeComponent('${p['platform']}')}'
+          '/conversations',
+        ),
+      ),
+      'messages.create' => _send(
+        'POST',
+        _uri(
+          '/api/v1/messages/${Uri.encodeComponent('${p['platform']}')}'
+          '/conversations',
+        ),
+        body: {if (p['name'] != null) 'name': p['name']},
+      ),
+      'messages.members' => _send(
+        'GET',
+        _uri(_conversationPath(p, '/members')),
+      ),
+      'messages.history' => _send(
+        'GET',
+        _uri(_conversationPath(p, '/history'), {
+          if (p['days'] != null) 'days': '${p['days']}',
+          if (p['limit'] != null) 'limit': '${p['limit']}',
+        }),
+      ),
+      'messages.send' => _send(
+        'POST',
+        _uri(_conversationPath(p, '/messages')),
+        body: {if (p['text'] != null) 'text': p['text']},
+      ),
+      'messages.recall' => _send(
+        'POST',
+        _uri(
+          _conversationPath(
+            p,
+            '/messages/${Uri.encodeComponent('${p['message_id']}')}/recall',
+          ),
+        ),
+      ),
+      'messages.rename' => _send(
+        'POST',
+        _uri(_conversationPath(p, '/rename')),
+        body: {if (p['name'] != null) 'name': p['name']},
+      ),
+      'messages.dissolve' => _send(
+        'POST',
+        _uri(_conversationPath(p, '/dissolve')),
+      ),
+      'messages.addMembers' => _send(
+        'POST',
+        _uri(_conversationPath(p, '/members/add')),
+        body: {if (p['member_ids'] != null) 'member_ids': p['member_ids']},
+      ),
+      'messages.removeMember' => _send(
+        'POST',
+        _uri(_conversationPath(p, '/members/remove')),
+        body: {if (p['member_id'] != null) 'member_id': p['member_id']},
+      ),
       'affairs.tabs' => _send('GET', _uri('/api/v1/affairs/tabs')),
       'affairs.list' => _send(
         'GET',

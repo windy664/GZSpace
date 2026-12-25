@@ -11,7 +11,7 @@ import 'conversation_list.dart';
 import 'icon_rail.dart';
 import 'knowledge/knowledge_page.dart';
 import 'schedule_view.dart';
-import 'social/social_chat_page.dart';
+import 'social/messages_page.dart';
 
 /// 外壳：图标栏 +（对话页额外有会话历史）+ 内容。
 class HomePage extends StatefulWidget {
@@ -76,7 +76,7 @@ class _HomePageState extends State<HomePage> {
         final today = controller.todos?.today.length ?? 0;
         final pages = <Widget>[
           ChatView(controller: controller),
-          const SocialChatPage(),
+          MessagesPage(controller: controller),
           ScheduleView(controller: controller),
           AffairsPage(controller: controller),
           const KnowledgePage(),
