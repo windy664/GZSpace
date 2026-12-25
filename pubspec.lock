@@ -461,14 +461,6 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "1.0.1"
-  live_markdown_editor:
-    dependency: "direct main"
-    description:
-      name: live_markdown_editor
-      sha256: "22c82adccf4046f8be04abe575f1e060b3eb2ed1c0606311aa558b65738d322b"
-      url: "https://pub.flutter-io.cn"
-    source: hosted
-    version: "0.11.0"
   logging:
     dependency: transitive
     description:
@@ -477,6 +469,13 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "1.3.0"
+  markdown_editor_live:
+    dependency: "direct main"
+    description:
+      path: "third_party/markdown_editor_live"
+      relative: true
+    source: path
+    version: "0.6.0"
   matcher:
     dependency: transitive
     description:
@@ -509,14 +508,6 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "1.19.0"
-  native_adaptive_toolbox:
-    dependency: transitive
-    description:
-      name: native_adaptive_toolbox
-      sha256: "1c412fc0705d8fe4c9d3aa24752af652ff0026c46248d842949310e405a65411"
-      url: "https://pub.flutter-io.cn"
-    source: hosted
-    version: "0.1.0"
   objective_c:
     dependency: transitive
     description:

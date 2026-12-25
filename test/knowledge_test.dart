@@ -1,6 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:live_markdown_editor/live_markdown_editor.dart';
+import 'package:markdown_editor_live/markdown_editor_live.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:gzspace/ui/knowledge/knowledge_page.dart';
@@ -21,49 +21,31 @@ void main() {
     expect(find.text('知识库'), findsOneWidget);
     expect(find.text('01-Courses-课程'), findsOneWidget);
 
-    // 单一连续编辑器 + 三种模式
-    expect(find.byType(LiveMarkdownEditor), findsOneWidget);
-    expect(find.text('实时'), findsOneWidget);
-    expect(find.text('源码'), findsOneWidget);
-    expect(find.text('阅读'), findsOneWidget);
+    // 单一连续编辑器，模式全自动（不暴露切换入口）
+    expect(find.byType(MarkdownEditor), findsOneWidget);
+    expect(find.text('源码'), findsNothing);
+    expect(find.text('阅读'), findsNothing);
 
     // 整篇源码在同一个 controller 里（不是按块拼的）
-    final editor = tester.widget<LiveMarkdownEditor>(
-      find.byType(LiveMarkdownEditor),
-    );
-    expect(editor.controller.text, contains('# 随手记'));
-    expect(editor.controller.text, contains('- 周五前交实验报告'));
-    expect(editor.controller.mode, MarkdownEditorMode.live);
+    final editor = tester.widget<MarkdownEditor>(find.byType(MarkdownEditor));
+    expect(editor.controller!.text, contains('# 随手记'));
+    expect(editor.controller!.text, contains('- 周五前交实验报告'));
   });
 
-  testWidgets('切换笔记会换整篇内容；源码/阅读模式可切', (tester) async {
+  testWidgets('切换笔记会换整篇内容（始终实时模式）', (tester) async {
     await _pump(tester);
 
     await tester.tap(find.text('操作系统.md'));
     await tester.pump(const Duration(milliseconds: 300));
-    var editor = tester.widget<LiveMarkdownEditor>(
-      find.byType(LiveMarkdownEditor),
-    );
-    expect(editor.controller.text, contains('## 进程调度'));
-
-    await tester.tap(find.text('源码'));
-    await tester.pump(const Duration(milliseconds: 100));
-    editor = tester.widget<LiveMarkdownEditor>(find.byType(LiveMarkdownEditor));
-    expect(editor.controller.mode, MarkdownEditorMode.raw);
-
-    await tester.tap(find.text('阅读'));
-    await tester.pump(const Duration(milliseconds: 100));
-    editor = tester.widget<LiveMarkdownEditor>(find.byType(LiveMarkdownEditor));
-    expect(editor.controller.mode, MarkdownEditorMode.read);
+    final editor = tester.widget<MarkdownEditor>(find.byType(MarkdownEditor));
+    expect(editor.controller!.text, contains('## 进程调度'));
   });
 
   testWidgets('工具栏加粗作用于选区，仍是一篇连续文本', (tester) async {
     await _pump(tester);
 
-    final editor = tester.widget<LiveMarkdownEditor>(
-      find.byType(LiveMarkdownEditor),
-    );
-    editor.controller.value = const TextEditingValue(
+    final editor = tester.widget<MarkdownEditor>(find.byType(MarkdownEditor));
+    editor.controller!.value = const TextEditingValue(
       text: 'abc',
       selection: TextSelection(baseOffset: 0, extentOffset: 3),
     );
@@ -72,8 +54,9 @@ void main() {
     await tester.tap(find.byIcon(Icons.format_bold));
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(editor.controller.text, '**abc**');
-    expect(editor.controller.selection.textInside('**abc**'), 'abc');
+    expect(editor.controller!.text, '**abc**');
+    // 包裹后整段被选中，方便继续替换
+    expect(editor.controller!.selection.textInside('**abc**'), '**abc**');
   });
 
   testWidgets('目录树右键菜单包含 Obsidian 常用项', (tester) async {

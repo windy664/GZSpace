@@ -1,0 +1,13 @@
+name: markdown_editor_live
+description: "Vendored live WYSIWYG markdown editor (BSD-3, Janek Wenzlik), with external controller support."
+version: 0.6.0
+publish_to: none
+
+environment:
+  sdk: ^3.9.2
+  flutter: ">=1.17.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0

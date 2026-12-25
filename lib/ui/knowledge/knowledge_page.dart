@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
-import 'package:live_markdown_editor/live_markdown_editor.dart';
+import 'package:markdown_editor_live/markdown_editor_live.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_menu.dart';
@@ -549,10 +549,9 @@ class _MarkdownEditor extends StatefulWidget {
 }
 
 class _MarkdownEditorState extends State<_MarkdownEditor> {
-  late final MarkdownEditorController _controller = MarkdownEditorController(
+  late final MarkdownEditingController _controller = MarkdownEditingController(
     text: widget.node?.content ?? '',
   );
-  MarkdownEditorMode _mode = MarkdownEditorMode.live;
   String? _loadedId;
   String _lastText = '';
 
@@ -569,10 +568,12 @@ class _MarkdownEditorState extends State<_MarkdownEditor> {
     super.didUpdateWidget(oldWidget);
     if (widget.node?.id != _loadedId) {
       _loadedId = widget.node?.id;
-      _controller
-        ..text = widget.node?.content ?? ''
-        ..mode = _mode;
-      _lastText = _controller.text;
+      final text = widget.node?.content ?? '';
+      _controller.value = TextEditingValue(
+        text: text,
+        selection: const TextSelection.collapsed(offset: 0),
+      );
+      _lastText = text;
     }
   }
 
@@ -601,6 +602,42 @@ class _MarkdownEditorState extends State<_MarkdownEditor> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text('已导出到 ${location.path}')));
+  }
+
+  // ---- 格式命令（作用于选区/当前行） ----------------------------------
+
+  void _wrap(String before, String after) {
+    final selection = _controller.selection;
+    if (!selection.isValid) return;
+    final text = _controller.text;
+    final selected = selection.textInside(text);
+    final replacement = '$before$selected$after';
+    _controller.value = TextEditingValue(
+      text: text.replaceRange(selection.start, selection.end, replacement),
+      selection: selected.isEmpty
+          ? TextSelection.collapsed(offset: selection.start + before.length)
+          : TextSelection(
+              baseOffset: selection.start,
+              extentOffset: selection.start + replacement.length,
+            ),
+    );
+  }
+
+  void _prefixLines(String prefix) {
+    final selection = _controller.selection;
+    if (!selection.isValid) return;
+    final text = _controller.text;
+    final start = text.lastIndexOf('\n', selection.start - 1) + 1;
+    final endCandidate = text.indexOf('\n', selection.end);
+    final end = endCandidate < 0 ? text.length : endCandidate;
+    final lines = text.substring(start, end).split('\n');
+    final replacement = lines.map((line) => '$prefix$line').join('\n');
+    _controller.value = TextEditingValue(
+      text: text.replaceRange(start, end, replacement),
+      selection: TextSelection.collapsed(
+        offset: selection.start + prefix.length,
+      ),
+    );
   }
 
   @override
@@ -662,131 +699,47 @@ class _MarkdownEditorState extends State<_MarkdownEditor> {
             ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Row(
-            children: [
-              Text(
-                'Obsidian 式实时预览：光标所在处显示源码，其余渲染',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.outline,
-                ),
-              ),
-              const Spacer(),
-              _ModeChip(
-                label: '实时',
-                selected: _mode == MarkdownEditorMode.live,
-                onTap: () => _setMode(MarkdownEditorMode.live),
-              ),
-              _ModeChip(
-                label: '源码',
-                selected: _mode == MarkdownEditorMode.raw,
-                onTap: () => _setMode(MarkdownEditorMode.raw),
-              ),
-              _ModeChip(
-                label: '阅读',
-                selected: _mode == MarkdownEditorMode.read,
-                onTap: () => _setMode(MarkdownEditorMode.read),
-              ),
-            ],
-          ),
-        ),
-        _FormatBar(
-          enabled: _mode != MarkdownEditorMode.read,
-          onCommand: (command) {
-            _controller.execute(command);
-            _controller.mode = MarkdownEditorMode.live;
-            if (_mode != MarkdownEditorMode.live) {
-              _setMode(MarkdownEditorMode.live);
-            }
-          },
-        ),
+        _FormatBar(onWrap: _wrap, onPrefix: _prefixLines),
         Divider(height: 1, color: theme.colorScheme.outlineVariant),
         Expanded(
-          child: LiveMarkdownEditor(
-            controller: _controller,
-            onChanged: (value) => widget.onChanged(value),
-            onLinkTap: (_) {},
-            theme: theme.brightness == Brightness.dark
-                ? MarkdownEditorThemeData.dark()
-                : MarkdownEditorThemeData.light(),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+            child: MarkdownEditor(
+              controller: _controller,
+              onChanged: (value) => widget.onChanged(value),
+              onLinkTap: (_) {},
+              style: theme.textTheme.bodyMedium?.copyWith(height: 1.75),
+            ),
           ),
         ),
       ],
     );
   }
-
-  void _setMode(MarkdownEditorMode mode) {
-    setState(() {
-      _mode = mode;
-      _controller.mode = mode;
-    });
-  }
-}
-
-class _ModeChip extends StatelessWidget {
-  const _ModeChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(left: 4),
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: selected
-                ? theme.colorScheme.onSurface
-                : theme.colorScheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: selected
-                  ? theme.colorScheme.surface
-                  : theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _FormatBar extends StatelessWidget {
-  const _FormatBar({required this.enabled, required this.onCommand});
+  const _FormatBar({required this.onWrap, required this.onPrefix});
 
-  final bool enabled;
-  final ValueChanged<MarkdownCommand> onCommand;
+  final void Function(String before, String after) onWrap;
+  final void Function(String prefix) onPrefix;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    Widget button(IconData icon, String tooltip, MarkdownCommand command) {
-      final color = enabled
-          ? theme.colorScheme.onSurfaceVariant
-          : theme.colorScheme.outline.withValues(alpha: 0.4);
+    Widget button(IconData icon, String tooltip, VoidCallback onTap) {
       return Tooltip(
-        message: enabled ? tooltip : '先点一下正文',
+        message: tooltip,
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          onTap: enabled ? () => onCommand(command) : null,
+          onTap: onTap,
           child: SizedBox(
             width: 34,
             height: 34,
-            child: Icon(icon, size: 18, color: color),
+            child: Icon(
+              icon,
+              size: 18,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
       );
@@ -804,35 +757,23 @@ class _FormatBar extends StatelessWidget {
       child: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          button(Icons.format_bold, '加粗', MarkdownCommand.bold),
-          button(Icons.format_italic, '斜体', MarkdownCommand.italic),
-          button(
-            Icons.format_strikethrough,
-            '删除线',
-            MarkdownCommand.strikethrough,
-          ),
-          button(Icons.highlight, '高亮', MarkdownCommand.highlight),
-          button(Icons.code, '行内代码', MarkdownCommand.inlineCode),
+          button(Icons.format_bold, '加粗', () => onWrap('**', '**')),
+          button(Icons.format_italic, '斜体', () => onWrap('*', '*')),
+          button(Icons.format_strikethrough, '删除线', () => onWrap('~~', '~~')),
+          button(Icons.highlight, '高亮', () => onWrap('==', '==')),
+          button(Icons.code, '行内代码', () => onWrap('`', '`')),
           divider(),
-          button(Icons.title, '一级标题', MarkdownCommand.heading1),
-          button(Icons.text_fields, '二级标题', MarkdownCommand.heading2),
+          button(Icons.title, '一级标题', () => onPrefix('# ')),
+          button(Icons.text_fields, '二级标题', () => onPrefix('## ')),
           divider(),
-          button(
-            Icons.format_list_bulleted,
-            '无序列表',
-            MarkdownCommand.unorderedList,
-          ),
-          button(
-            Icons.format_list_numbered,
-            '有序列表',
-            MarkdownCommand.orderedList,
-          ),
-          button(Icons.format_quote, '引用', MarkdownCommand.blockquote),
-          button(Icons.check_box_outlined, '待办', MarkdownCommand.taskList),
+          button(Icons.format_list_bulleted, '无序列表', () => onPrefix('- ')),
+          button(Icons.format_list_numbered, '有序列表', () => onPrefix('1. ')),
+          button(Icons.format_quote, '引用', () => onPrefix('> ')),
+          button(Icons.check_box_outlined, '待办', () => onPrefix('- [ ] ')),
           divider(),
-          button(Icons.link, '链接', MarkdownCommand.link),
-          button(Icons.horizontal_rule, '分隔线', MarkdownCommand.horizontalRule),
-          button(Icons.terminal, '代码块', MarkdownCommand.fencedCode),
+          button(Icons.link, '链接', () => onWrap('[', '](https://)')),
+          button(Icons.horizontal_rule, '分隔线', () => onPrefix('\n---\n')),
+          button(Icons.terminal, '代码块', () => onPrefix('\n```\n')),
         ],
       ),
     );
