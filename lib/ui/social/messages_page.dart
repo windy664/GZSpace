@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_controller.dart';
 import '../../core/messages_models.dart';
 import '../../core/transport.dart';
+import '../../core/zhihuishu_identity.dart';
 import '../app_menu.dart';
 
 /// 本地送达状态（后端无已读回执；历史默认 delivered，刚发出为 sent）。
@@ -62,6 +63,9 @@ class _MessagesPageState extends State<MessagesPage> {
   bool _narrowThread = false;
   Timer? _poll;
 
+  /// 智慧树 cookie 里的真实姓名（本机「身份」可能被改成简称）。
+  String? _zhihuishuRealName;
+
   static const _pageLimit = 50;
   static const _maxCachedMessages = 400;
 
@@ -87,6 +91,18 @@ class _MessagesPageState extends State<MessagesPage> {
   void initState() {
     super.initState();
     _loadPlatforms();
+    unawaited(_loadZhihuishuRealName());
+  }
+
+  Future<void> _loadZhihuishuRealName() async {
+    final identity = await loadZhihuishuIdentity();
+    if (!mounted || identity == null || identity.name.trim().isEmpty) return;
+    _zhihuishuRealName = identity.name.trim();
+    final platform = _current?.platform;
+    if (platform != null && _members.isNotEmpty) {
+      _inferSelf(_members, platformId: platform);
+      setState(() {});
+    }
   }
 
   @override
@@ -102,10 +118,31 @@ class _MessagesPageState extends State<MessagesPage> {
     return platform == null ? null : _selfIds[platform.id];
   }
 
-  bool _isMine(MsgMessage message) =>
-      (message.senderId.isNotEmpty && message.senderId == _selfId) ||
-      (message.senderName.isNotEmpty &&
-          message.senderName == widget.controller.profile?.name);
+  bool _isMine(MsgMessage message) {
+    if (message.senderId.isNotEmpty && message.senderId == _selfId) {
+      return true;
+    }
+    final profile = widget.controller.profile;
+    final names = <String>{
+      if (profile != null && profile.name.trim().isNotEmpty)
+        profile.name.trim(),
+      if (_zhihuishuRealName != null && _zhihuishuRealName!.isNotEmpty)
+        _zhihuishuRealName!,
+    };
+    if (message.senderName.isNotEmpty && names.contains(message.senderName)) {
+      return true;
+    }
+    // 本机姓名可能和平台昵称不一致：用头像 URL / 成员表对齐。
+    final myAvatar = profile?.avatarUrl?.trim() ?? '';
+    for (final member in _members) {
+      if (member.id != message.senderId) continue;
+      if (myAvatar.isNotEmpty && (member.avatar?.trim() ?? '') == myAvatar) {
+        return true;
+      }
+      if (names.contains(member.name.trim())) return true;
+    }
+    return false;
+  }
 
   Future<void> _loadPlatforms() async {
     final transport = widget.controller.transport;
@@ -317,12 +354,24 @@ class _MessagesPageState extends State<MessagesPage> {
   void _inferSelf(List<MessageMember> members, {required String platformId}) {
     if (_selfIds.containsKey(platformId)) return;
     final profile = widget.controller.profile;
-    if (profile == null || profile.name.trim().isEmpty) return;
-    final matches = members
-        .where((member) => member.name.trim() == profile.name.trim())
-        .toList();
-    if (matches.length == 1) {
-      _selfIds[platformId] = matches.single.id;
+    final myAvatar = profile?.avatarUrl?.trim() ?? '';
+    final byAvatar = myAvatar.isEmpty
+        ? const <MessageMember>[]
+        : members.where((m) => (m.avatar?.trim() ?? '') == myAvatar).toList();
+    if (byAvatar.length == 1) {
+      _selfIds[platformId] = byAvatar.single.id;
+      return;
+    }
+    final names = <String>{
+      if (profile != null && profile.name.trim().isNotEmpty)
+        profile.name.trim(),
+      if (_zhihuishuRealName != null && _zhihuishuRealName!.isNotEmpty)
+        _zhihuishuRealName!,
+    };
+    if (names.isEmpty) return;
+    final byName = members.where((m) => names.contains(m.name.trim())).toList();
+    if (byName.length == 1) {
+      _selfIds[platformId] = byName.single.id;
     }
   }
 
@@ -1767,52 +1816,53 @@ class _Bubble extends StatelessWidget {
     const tail = Radius.circular(4);
     const avatarSize = 34.0;
 
-    final bubble = GestureDetector(
-      onDoubleTap: () => onAction('react'),
-      onLongPressStart: (details) => _menu(context, details.globalPosition),
-      onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 480),
-        padding: const EdgeInsets.fromLTRB(14, 9, 12, 7),
-        decoration: BoxDecoration(
-          color: mine
-              ? theme.colorScheme.primaryContainer
-              : theme.colorScheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.only(
-            topLeft: radius,
-            topRight: radius,
-            bottomLeft: mine || !showTail ? radius : tail,
-            bottomRight: mine && showTail ? tail : radius,
+    // IntrinsicWidth：气泡随文字收缩，避免短消息后面一大片空白。
+    final bubble = IntrinsicWidth(
+      child: GestureDetector(
+        onDoubleTap: () => onAction('react'),
+        onLongPressStart: (details) => _menu(context, details.globalPosition),
+        onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 480, minWidth: 52),
+          padding: const EdgeInsets.fromLTRB(14, 9, 12, 7),
+          decoration: BoxDecoration(
+            color: mine
+                ? theme.colorScheme.primaryContainer
+                : theme.colorScheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.only(
+              topLeft: radius,
+              topRight: radius,
+              bottomLeft: mine || !showTail ? radius : tail,
+              bottomRight: mine && showTail ? tail : radius,
+            ),
           ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (showSender && sender.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 2),
-                child: Text(
-                  sender,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.primary,
-                    fontWeight: FontWeight.w600,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showSender && sender.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Text(
+                    sender,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
+              Text(
+                message.displayText,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: mine
+                      ? theme.colorScheme.onPrimaryContainer
+                      : theme.colorScheme.onSurface,
+                  height: 1.45,
+                ),
               ),
-            Text(
-              message.displayText,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: mine
-                    ? theme.colorScheme.onPrimaryContainer
-                    : theme.colorScheme.onSurface,
-                height: 1.45,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+              const SizedBox(height: 2),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   Text(
                     _time(message.at),
@@ -1827,13 +1877,14 @@ class _Bubble extends StatelessWidget {
                   if (mine) ...[const SizedBox(width: 4), _Ticks(state: state)],
                 ],
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
 
     final column = Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: mine
           ? CrossAxisAlignment.end
           : CrossAxisAlignment.start,
@@ -1855,9 +1906,10 @@ class _Bubble extends StatelessWidget {
       ],
     );
 
-    // TG：群聊对方消息左侧带头像（连续同人只在末条显示）；单聊/自己不带头像。
+    // TG：群聊对方消息左侧带头像；单聊/自己不带头像。
     final body = reserveAvatarSlot
         ? Row(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               SizedBox(
@@ -1882,7 +1934,7 @@ class _Bubble extends StatelessWidget {
       padding: EdgeInsets.only(
         top: 2,
         bottom: 6,
-        left: mine ? 56 : 0,
+        left: mine ? 64 : 0,
         right: mine ? 0 : (reserveAvatarSlot ? 40 : 56),
       ),
       child: Align(
