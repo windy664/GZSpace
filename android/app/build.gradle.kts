@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "com.torin.gzspace"
-    compileSdk = flutter.compileSdkVersion
+    // 依赖（AndroidX / 插件）要求 37，Flutter 默认 36。
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

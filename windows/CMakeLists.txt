@@ -10,6 +10,10 @@ set(BINARY_NAME "gzspace")
 # versions of CMake.
 cmake_policy(VERSION 3.14...3.25)
 
+# webview_all_windows 用了 C++/WinRT 的实验性 coroutine；新版 MSVC（VS 17.10+）
+# 把它标成错误。定义这个宏只关掉弃用报错，行为不变。
+add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+
 # Define build configuration option.
 get_property(IS_MULTICONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(IS_MULTICONFIG)
