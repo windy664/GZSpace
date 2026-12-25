@@ -154,8 +154,9 @@ class HttpTransport implements Ru41Transport {
       'messages.history' => _send(
         'GET',
         _uri(_conversationPath(p, '/history'), {
-          if (p['days'] != null) 'days': '${p['days']}',
           if (p['limit'] != null) 'limit': '${p['limit']}',
+          if (p['before_id'] != null) 'before_id': '${p['before_id']}',
+          if (p['days'] != null) 'days': '${p['days']}',
         }),
         timeout: const Duration(seconds: 30),
       ),

@@ -35,8 +35,19 @@ void main() {
     await transport.call('messages.history', {
       'platform': 'chaoxing',
       'conversation_id': 'c1',
-      'days': 7,
-      'limit': 100,
+      'limit': 50,
+    });
+    await transport.call('messages.history', {
+      'platform': 'chaoxing',
+      'conversation_id': 'c1',
+      'before_id': 'h1',
+      'limit': 50,
+    });
+    await transport.call('messages.history', {
+      'platform': 'chaoxing',
+      'conversation_id': 'c1',
+      'days': 1,
+      'limit': 50,
     });
     await transport.call('messages.send', {
       'platform': 'chaoxing',
@@ -78,21 +89,25 @@ void main() {
       seen[2],
       contains('/api/v1/messages/chaoxing/conversations/c%201/members'),
     );
-    expect(seen[3], contains('days=7'));
-    expect(seen[3], contains('limit=100'));
-    expect(seen[4], contains('/conversations/c1/messages'));
-    expect(jsonDecode(bodies[4]), {'text': '你好'});
-    expect(seen[5], contains('/messages/m%2F1/recall'));
-    expect(seen[6], contains('/api/v1/messages/chaoxing/conversations'));
-    expect(jsonDecode(bodies[6]), {'name': '自建测试群'});
-    expect(seen[7], contains('/conversations/c1/rename'));
-    expect(jsonDecode(bodies[7]), {'name': '新名字'});
-    expect(seen[8], contains('/conversations/c1/dissolve'));
-    expect(seen[9], contains('/zhihuishu/conversations/z1/members/add'));
-    expect(jsonDecode(bodies[9]), {
+    expect(seen[3], contains('limit=50'));
+    expect(seen[3].contains('days='), isFalse);
+    expect(seen[4], contains('before_id=h1'));
+    expect(seen[4], contains('limit=50'));
+    expect(seen[5], contains('days=1'));
+    expect(seen[5], contains('limit=50'));
+    expect(seen[6], contains('/conversations/c1/messages'));
+    expect(jsonDecode(bodies[6]), {'text': '你好'});
+    expect(seen[7], contains('/messages/m%2F1/recall'));
+    expect(seen[8], contains('/api/v1/messages/chaoxing/conversations'));
+    expect(jsonDecode(bodies[8]), {'name': '自建测试群'});
+    expect(seen[9], contains('/conversations/c1/rename'));
+    expect(jsonDecode(bodies[9]), {'name': '新名字'});
+    expect(seen[10], contains('/conversations/c1/dissolve'));
+    expect(seen[11], contains('/zhihuishu/conversations/z1/members/add'));
+    expect(jsonDecode(bodies[11]), {
       'member_ids': ['a', 'b'],
     });
-    expect(seen[10], contains('/zhihuishu/conversations/z1/members/remove'));
-    expect(jsonDecode(bodies[10]), {'member_id': 'a'});
+    expect(seen[12], contains('/zhihuishu/conversations/z1/members/remove'));
+    expect(jsonDecode(bodies[12]), {'member_id': 'a'});
   });
 }

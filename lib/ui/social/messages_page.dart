@@ -14,7 +14,7 @@ enum _MessageState { sending, sent, delivered, read }
 /// 聊天：学习通 / 智慧树的统一消息接口（真实后端）+ TG/WhatsApp 风格 UI。
 ///
 /// 能力位驱动 UI：平台不支持的功能不渲染按钮。
-/// 没有消息推送，所以用 8 秒轮询 history + 消息 id 去重。
+/// 历史按 TG 式分页：首屏一页、上滑更旧、轮询只拉新消息。
 class MessagesPage extends StatefulWidget {
   const MessagesPage({super.key, required this.controller});
 
@@ -40,6 +40,8 @@ class _MessagesPageState extends State<MessagesPage> {
   /// 按 platform:id 缓存历史 / 成员，打开会话可立刻展示。
   final _historyCache = <String, List<MsgMessage>>{};
   final _membersCache = <String, List<MessageMember>>{};
+  final _hasMoreCache = <String, bool>{};
+  final _nextBeforeIdCache = <String, String?>{};
 
   /// 自己在各平台的 id（发送成功后才知道）；用来把消息正确放到右侧。
   final _selfIds = <String, String>{};
@@ -54,10 +56,14 @@ class _MessagesPageState extends State<MessagesPage> {
   bool _loadingPlatforms = true;
   bool _loadingConversations = false;
   bool _loadingHistory = false;
+  bool _loadingOlder = false;
   bool _sending = false;
   String? _error;
   bool _narrowThread = false;
   Timer? _poll;
+
+  static const _pageLimit = 50;
+  static const _maxCachedMessages = 400;
 
   static String _key(MessageConversation c) => '${c.platform}:${c.id}';
 
@@ -212,6 +218,7 @@ class _MessagesPageState extends State<MessagesPage> {
   }
 
   Future<void> _prefetchAll(List<MessageConversation> list) async {
+    // 预取只拉「最近一页」用于列表预览/排序，不当全量历史。
     const concurrency = 3;
     var i = 0;
     Future<void> worker() async {
@@ -221,7 +228,7 @@ class _MessagesPageState extends State<MessagesPage> {
         final c = list[index];
         try {
           await Future.wait([
-            _fetchHistory(c, days: 7, limit: 100),
+            _fetchHistoryPage(c, limit: _pageLimit),
             _fetchMembers(c),
           ]);
         } on TransportException {
@@ -242,26 +249,26 @@ class _MessagesPageState extends State<MessagesPage> {
     final key = _key(conversation);
     final cachedMessages = _historyCache[key];
     final cachedMembers = _membersCache[key];
-    final cacheHit = cachedMessages != null;
+    final cacheHit = cachedMessages != null && cachedMessages.isNotEmpty;
     setState(() {
       _current = conversation;
       _messages = cachedMessages ?? const [];
       _members = cachedMembers ?? const [];
       _loadingHistory = !cacheHit;
+      _loadingOlder = false;
       _error = null;
     });
     _poll?.cancel();
     _poll = Timer.periodic(
       const Duration(seconds: 8),
-      (_) => _loadHistory(
-        conversation: conversation,
-        silent: true,
-        recentOnly: true,
-      ),
+      (_) => _pollNewMessages(conversation),
     );
     await Future.wait([
       _loadMembers(conversation: conversation, silent: cacheHit),
-      _loadHistory(conversation: conversation, silent: cacheHit),
+      if (cacheHit)
+        _pollNewMessages(conversation)
+      else
+        _loadInitialHistory(conversation),
     ]);
   }
 
@@ -313,76 +320,190 @@ class _MessagesPageState extends State<MessagesPage> {
     }
   }
 
-  Future<List<MsgMessage>> _fetchHistory(
+  Future<MessageHistoryPage> _requestHistory(
     MessageConversation conversation, {
-    int days = 7,
-    int limit = 100,
-    bool recentOnly = false,
+    int limit = _pageLimit,
+    String? beforeId,
+    int? days,
   }) async {
     final transport = widget.controller.transport;
     final platform = _platformOf(conversation);
-    if (transport == null || platform == null) return const [];
-    if (!platform.capabilities.history) return const [];
+    if (transport == null || platform == null) {
+      return const MessageHistoryPage(messages: []);
+    }
+    if (!platform.capabilities.history) {
+      return const MessageHistoryPage(messages: []);
+    }
+    final cursor = (beforeId == null || beforeId.isEmpty) ? null : beforeId;
     final raw = await transport.call('messages.history', {
       'platform': conversation.platform,
       'conversation_id': conversation.id,
-      'days': recentOnly ? 1 : days,
       'limit': limit,
+      'before_id': ?cursor,
+      'days': ?days,
     });
-    final incoming = [
-      for (final item in (raw as List?) ?? const [])
-        if (item is Map<String, dynamic>) MsgMessage.fromJson(item),
-    ];
+    return MessageHistoryPage.fromJson(raw);
+  }
+
+  void _rememberPreview(String key, List<MsgMessage> list) {
+    if (list.isEmpty) return;
+    final last = list.last;
+    _previews[key] = last.displayText;
+    _previewAts[key] = last.at;
+  }
+
+  List<MsgMessage> _trimCache(List<MsgMessage> list) {
+    if (list.length <= _maxCachedMessages) return list;
+    return list.sublist(list.length - _maxCachedMessages);
+  }
+
+  /// 首屏 / 预取：最近一页，不带小 days。
+  Future<List<MsgMessage>> _fetchHistoryPage(
+    MessageConversation conversation, {
+    int limit = _pageLimit,
+  }) async {
+    final page = await _requestHistory(conversation, limit: limit);
     if (!mounted) return const [];
     final key = _key(conversation);
     final previous = _historyCache[key] ?? const <MsgMessage>[];
+    final seedCursors = previous.isEmpty;
     final merged = <String, MsgMessage>{
       for (final message in previous) message.id: message,
-      for (final message in incoming) message.id: message,
+      for (final message in page.messages) message.id: message,
     };
     final list = merged.values.toList()
       ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
-    _historyCache[key] = list;
-    if (list.isNotEmpty) {
-      final last = list.last;
-      _previews[key] = last.displayText;
-      _previewAts[key] = last.at;
+    final trimmed = _trimCache(list);
+    _historyCache[key] = trimmed;
+    // 仅在首次灌入缓存时写下翻游标；已上翻过的会话不被预取覆盖。
+    if (seedCursors) {
+      _hasMoreCache[key] = page.hasMore;
+      _nextBeforeIdCache[key] =
+          page.nextBeforeId ??
+          (page.messages.isEmpty ? null : page.messages.first.id);
     }
-    return list;
+    _rememberPreview(key, trimmed);
+    return trimmed;
   }
 
-  Future<void> _loadHistory({
-    MessageConversation? conversation,
-    bool silent = false,
-    bool recentOnly = false,
-  }) async {
-    final target = conversation ?? _current;
-    if (target == null) return;
-    if (!silent) setState(() => _loadingHistory = true);
+  Future<void> _loadInitialHistory(MessageConversation conversation) async {
+    if (!mounted) return;
+    setState(() => _loadingHistory = true);
     try {
-      final list = await _fetchHistory(target, recentOnly: recentOnly);
+      final list = await _fetchHistoryPage(conversation, limit: _pageLimit);
       if (!mounted) return;
-      final stillCurrent =
-          _current != null &&
-          _current!.platform == target.platform &&
-          _current!.id == target.id;
-      if (!stillCurrent) return;
-      final atBottom =
-          !_scroll.hasClients ||
-          _scroll.position.maxScrollExtent - _scroll.position.pixels < 80;
+      if (!_isCurrent(conversation)) return;
       setState(() {
         _messages = list;
         _error = null;
         _sortConversations();
       });
-      if (!silent || atBottom) _scrollToBottom();
+      _scrollToBottom();
     } on TransportException catch (error) {
       if (!mounted) return;
-      if (!silent) setState(() => _error = _describe(error));
+      setState(() => _error = _describe(error));
     } finally {
-      if (mounted && !silent) setState(() => _loadingHistory = false);
+      if (mounted) setState(() => _loadingHistory = false);
     }
   }
+
+  /// 轮询：days=1，只 append 比当前更新的消息。
+  Future<void> _pollNewMessages(MessageConversation conversation) async {
+    try {
+      final page = await _requestHistory(
+        conversation,
+        limit: _pageLimit,
+        days: 1,
+      );
+      if (!mounted || !_isCurrent(conversation)) return;
+      final key = _key(conversation);
+      final previous = _historyCache[key] ?? _messages;
+      final known = {for (final m in previous) m.id};
+      final newestTs = previous.isEmpty
+          ? 0
+          : previous.map((m) => m.timestampMs).reduce((a, b) => a > b ? a : b);
+      final additions = [
+        for (final message in page.messages)
+          if (!known.contains(message.id) && message.timestampMs >= newestTs)
+            message,
+      ];
+      if (additions.isEmpty) return;
+      final merged = [...previous, ...additions]
+        ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
+      final trimmed = _trimCache(merged);
+      _historyCache[key] = trimmed;
+      _rememberPreview(key, trimmed);
+      final atBottom =
+          !_scroll.hasClients ||
+          _scroll.position.maxScrollExtent - _scroll.position.pixels < 80;
+      setState(() {
+        _messages = trimmed;
+        _sortConversations();
+      });
+      if (atBottom) _scrollToBottom();
+    } on TransportException {
+      // 轮询失败静默。
+    }
+  }
+
+  /// 上滑：before_id 拉更旧，prepend 并保持滚动位置。
+  Future<void> _loadOlderMessages() async {
+    final conversation = _current;
+    if (conversation == null || _loadingOlder || _loadingHistory) return;
+    final key = _key(conversation);
+    if (_hasMoreCache[key] == false) return;
+    final beforeId =
+        _nextBeforeIdCache[key] ??
+        (_messages.isEmpty ? null : _messages.first.id);
+    if (beforeId == null || beforeId.isEmpty) return;
+    setState(() => _loadingOlder = true);
+    final oldMax = _scroll.hasClients ? _scroll.position.maxScrollExtent : 0.0;
+    final oldPixels = _scroll.hasClients ? _scroll.position.pixels : 0.0;
+    try {
+      final page = await _requestHistory(
+        conversation,
+        limit: _pageLimit,
+        beforeId: beforeId,
+      );
+      if (!mounted || !_isCurrent(conversation)) return;
+      final known = {for (final m in _messages) m.id};
+      final older = [
+        for (final message in page.messages)
+          if (!known.contains(message.id)) message,
+      ];
+      _hasMoreCache[key] = page.hasMore;
+      _nextBeforeIdCache[key] =
+          page.nextBeforeId ?? (older.isEmpty ? null : older.first.id);
+      if (older.isEmpty) {
+        setState(() {});
+        return;
+      }
+      final merged = [...older, ..._messages]
+        ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
+      // 上翻后若超上限，丢掉最新侧以外的过旧——保留窗口顶部附近。
+      final trimmed = merged.length <= _maxCachedMessages
+          ? merged
+          : merged.sublist(0, _maxCachedMessages);
+      _historyCache[key] = trimmed;
+      _rememberPreview(key, trimmed);
+      setState(() => _messages = trimmed);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scroll.hasClients) return;
+        final newMax = _scroll.position.maxScrollExtent;
+        _scroll.jumpTo(oldPixels + (newMax - oldMax));
+      });
+    } on TransportException catch (error) {
+      if (!mounted) return;
+      _showSnack(_describe(error));
+    } finally {
+      if (mounted) setState(() => _loadingOlder = false);
+    }
+  }
+
+  bool _isCurrent(MessageConversation conversation) =>
+      _current != null &&
+      _current!.platform == conversation.platform &&
+      _current!.id == conversation.id;
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -449,11 +570,7 @@ class _MessagesPageState extends State<MessagesPage> {
       }
       if (!mounted) return;
       _input.clear();
-      await _loadHistory(
-        conversation: conversation,
-        silent: true,
-        recentOnly: true,
-      );
+      await _pollNewMessages(conversation);
       _scrollToBottom();
     } on TransportException catch (error) {
       if (!mounted) return;
@@ -737,13 +854,18 @@ class _MessagesPageState extends State<MessagesPage> {
             onCreate: _createPlatform != null ? () => _manage('create') : null,
             onRetry: _loadPlatforms,
           );
+          final currentKey = _current == null ? '' : _key(_current!);
           final thread = _ThreadPane(
-            key: ValueKey(_current == null ? '' : _key(_current!)),
+            key: ValueKey(currentKey),
             platform: _platformOf(_current),
             conversation: _current,
             members: _members,
             messages: _messages,
             loading: _loadingHistory,
+            loadingOlder: _loadingOlder,
+            hasMoreOlder: _current == null
+                ? false
+                : (_hasMoreCache[currentKey] ?? false),
             sending: _sending,
             input: _input,
             scroll: _scroll,
@@ -753,6 +875,7 @@ class _MessagesPageState extends State<MessagesPage> {
             onRecall: _recall,
             onManage: _manage,
             onMembers: () => _showMembers(context),
+            onLoadOlder: _loadOlderMessages,
             onBack: wide ? null : () => setState(() => _narrowThread = false),
             error: _error,
           );
@@ -1059,6 +1182,8 @@ class _ThreadPane extends StatefulWidget {
     required this.members,
     required this.messages,
     required this.loading,
+    required this.loadingOlder,
+    required this.hasMoreOlder,
     required this.sending,
     required this.input,
     required this.scroll,
@@ -1068,6 +1193,7 @@ class _ThreadPane extends StatefulWidget {
     required this.onRecall,
     required this.onManage,
     required this.onMembers,
+    required this.onLoadOlder,
     required this.onBack,
     required this.error,
   });
@@ -1077,6 +1203,8 @@ class _ThreadPane extends StatefulWidget {
   final List<MessageMember> members;
   final List<MsgMessage> messages;
   final bool loading;
+  final bool loadingOlder;
+  final bool hasMoreOlder;
   final bool sending;
   final TextEditingController input;
   final ScrollController scroll;
@@ -1086,6 +1214,7 @@ class _ThreadPane extends StatefulWidget {
   final ValueChanged<MsgMessage> onRecall;
   final ValueChanged<String> onManage;
   final VoidCallback onMembers;
+  final VoidCallback onLoadOlder;
   final VoidCallback? onBack;
   final String? error;
 
@@ -1133,10 +1262,16 @@ class _ThreadPaneState extends State<_ThreadPane> {
 
   void _onScroll() {
     if (!widget.scroll.hasClients) return;
-    final bottom =
-        widget.scroll.position.maxScrollExtent - widget.scroll.position.pixels <
-        80;
+    final position = widget.scroll.position;
+    final bottom = position.maxScrollExtent - position.pixels < 80;
     if (bottom != _atBottom) setState(() => _atBottom = bottom);
+    // 靠近顶部时拉更旧一页（TG 式上翻）。
+    if (widget.hasMoreOlder &&
+        !widget.loadingOlder &&
+        !widget.loading &&
+        position.pixels < 80) {
+      widget.onLoadOlder();
+    }
   }
 
   void _jumpToBottom() {
@@ -1285,12 +1420,47 @@ class _ThreadPaneState extends State<_ThreadPane> {
                     : ListView.builder(
                         controller: widget.scroll,
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                        itemCount: messages.length,
+                        // +1：顶部「加载更旧」占位；ListView.builder 本身只建可视区。
+                        itemCount: messages.length + 1,
                         itemBuilder: (context, index) {
-                          final message = messages[index];
-                          final previous = index == 0
+                          if (index == 0) {
+                            return SizedBox(
+                              height: 36,
+                              child: Center(
+                                child: widget.loadingOlder
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : widget.hasMoreOlder
+                                    ? TextButton(
+                                        onPressed: widget.onLoadOlder,
+                                        child: Text(
+                                          '加载更早消息',
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                color:
+                                                    theme.colorScheme.outline,
+                                              ),
+                                        ),
+                                      )
+                                    : Text(
+                                        '没有更早的消息了',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: theme.colorScheme.outline,
+                                            ),
+                                      ),
+                              ),
+                            );
+                          }
+                          final message = messages[index - 1];
+                          final previous = index == 1
                               ? null
-                              : messages[index - 1];
+                              : messages[index - 2];
                           final showDate =
                               previous == null ||
                               !_sameDay(previous.at, message.at);

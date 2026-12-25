@@ -178,3 +178,46 @@ class MsgMessage {
     kind: '${json['kind'] ?? 'text'}',
   );
 }
+
+/// TG 式历史分页：`GET .../history` 的响应对象。
+///
+/// 兼容过渡期裸数组（当成一页、无更旧）。
+class MessageHistoryPage {
+  const MessageHistoryPage({
+    required this.messages,
+    this.hasMore = false,
+    this.nextBeforeId,
+  });
+
+  final List<MsgMessage> messages;
+  final bool hasMore;
+  final String? nextBeforeId;
+
+  factory MessageHistoryPage.fromJson(dynamic raw) {
+    if (raw is List) {
+      final messages = [
+        for (final item in raw)
+          if (item is Map<String, dynamic>) MsgMessage.fromJson(item),
+      ];
+      return MessageHistoryPage(messages: messages);
+    }
+    if (raw is Map) {
+      final map = Map<String, dynamic>.from(raw);
+      final list = map['messages'];
+      final messages = [
+        for (final item in (list as List?) ?? const [])
+          if (item is Map<String, dynamic>)
+            MsgMessage.fromJson(item)
+          else if (item is Map)
+            MsgMessage.fromJson(Map<String, dynamic>.from(item)),
+      ];
+      final next = map['next_before_id']?.toString().trim();
+      return MessageHistoryPage(
+        messages: messages,
+        hasMore: map['has_more'] == true,
+        nextBeforeId: (next == null || next.isEmpty) ? null : next,
+      );
+    }
+    return const MessageHistoryPage(messages: []);
+  }
+}
