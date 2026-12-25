@@ -28,17 +28,23 @@ class _MessagesPageState extends State<MessagesPage> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
 
+  /// 仅用于能力查询；不再做平台切换 UI。
   List<MessagePlatform> _platforms = const [];
-  MessagePlatform? _platform;
+
+  /// 合并后的多平台会话列表。
   List<MessageConversation> _conversations = const [];
   MessageConversation? _current;
   List<MessageMember> _members = const [];
   List<MsgMessage> _messages = const [];
 
+  /// 按 platform:id 缓存历史 / 成员，打开会话可立刻展示。
+  final _historyCache = <String, List<MsgMessage>>{};
+  final _membersCache = <String, List<MessageMember>>{};
+
   /// 自己在各平台的 id（发送成功后才知道）；用来把消息正确放到右侧。
   final _selfIds = <String, String>{};
 
-  /// 会话列表最后一条预览（后端 Conversation 无 last_message）。
+  /// 会话列表最后一条预览（后端 Conversation 无 last_message）；键为 platform:id。
   final _previews = <String, String>{};
   final _previewAts = <String, DateTime>{};
 
@@ -52,6 +58,24 @@ class _MessagesPageState extends State<MessagesPage> {
   String? _error;
   bool _narrowThread = false;
   Timer? _poll;
+
+  static String _key(MessageConversation c) => '${c.platform}:${c.id}';
+
+  MessagePlatform? _platformOf(MessageConversation? c) {
+    if (c == null) return null;
+    for (final p in _platforms) {
+      if (p.id == c.platform) return p;
+    }
+    return null;
+  }
+
+  /// 新建群聊走第一个支持 createConversation 的平台。
+  MessagePlatform? get _createPlatform {
+    for (final p in _platforms) {
+      if (p.capabilities.createConversation) return p;
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -67,10 +91,10 @@ class _MessagesPageState extends State<MessagesPage> {
     super.dispose();
   }
 
-  MessageCapabilities get _caps =>
-      _platform?.capabilities ?? const MessageCapabilities();
-
-  String? get _selfId => _platform == null ? null : _selfIds[_platform!.id];
+  String? get _selfId {
+    final platform = _platformOf(_current);
+    return platform == null ? null : _selfIds[platform.id];
+  }
 
   bool _isMine(MsgMessage message) =>
       (message.senderId.isNotEmpty && message.senderId == _selfId) ||
@@ -97,11 +121,8 @@ class _MessagesPageState extends State<MessagesPage> {
           if (item is Map<String, dynamic>) MessagePlatform.fromJson(item),
       ];
       if (!mounted) return;
-      setState(() {
-        _platforms = list;
-        _platform = list.isEmpty ? null : list.first;
-      });
-      if (list.isNotEmpty) await _loadConversations();
+      setState(() => _platforms = list);
+      if (list.isNotEmpty) await _loadAllConversations();
     } on TransportException catch (error) {
       if (!mounted) return;
       setState(() => _error = _describe(error));
@@ -110,36 +131,65 @@ class _MessagesPageState extends State<MessagesPage> {
     }
   }
 
-  Future<void> _loadConversations() async {
+  Future<void> _loadAllConversations() async {
     final transport = widget.controller.transport;
-    final platform = _platform;
-    if (transport == null || platform == null) return;
+    if (transport == null || _platforms.isEmpty) return;
     setState(() {
       _loadingConversations = true;
       _error = null;
     });
     try {
-      final raw = await transport.call('messages.conversations', {
-        'platform': platform.id,
-      });
-      final list = [
-        for (final item in (raw as List?) ?? const [])
-          if (item is Map<String, dynamic>) MessageConversation.fromJson(item),
-      ];
+      final results = await Future.wait([
+        for (final platform in _platforms)
+          transport.call('messages.conversations', {'platform': platform.id}),
+      ]);
       if (!mounted) return;
-      final previousId = _current?.id;
+      final list = <MessageConversation>[];
+      for (var i = 0; i < _platforms.length; i++) {
+        final raw = results[i];
+        final platformId = _platforms[i].id;
+        for (final item in (raw as List?) ?? const []) {
+          if (item is! Map<String, dynamic>) continue;
+          final conv = MessageConversation.fromJson(item);
+          // 后端偶发漏 platform 字段时用请求平台补上。
+          list.add(
+            conv.platform.isEmpty
+                ? MessageConversation(
+                    platform: platformId,
+                    id: conv.id,
+                    nativeId: conv.nativeId,
+                    name: conv.name,
+                    avatar: conv.avatar,
+                    kind: conv.kind,
+                    memberCount: conv.memberCount,
+                    disabled: conv.disabled,
+                  )
+                : conv,
+          );
+        }
+      }
+      final prevPlatform = _current?.platform;
+      final prevId = _current?.id;
       MessageConversation? next;
-      for (final item in list) {
-        if (item.id == previousId) next = item;
+      if (prevPlatform != null && prevId != null) {
+        for (final item in list) {
+          if (item.platform == prevPlatform && item.id == prevId) {
+            next = item;
+            break;
+          }
+        }
       }
       setState(() {
         _conversations = list;
-        _messages = const [];
-        _members = const [];
-        _current = next ?? (list.isEmpty ? null : list.first);
+        _current = next;
+        _sortConversations();
       });
+      // 不 await：先预取，再打开当前/第一个会话。
+      unawaited(_prefetchAll(list));
       if (_current != null) {
-        await _open(_current!);
+        await _open(_current!, fromUser: false);
+      } else if (list.isNotEmpty) {
+        await _open(list.first, fromUser: false);
       }
     } on TransportException catch (error) {
       if (!mounted) return;
@@ -149,100 +199,181 @@ class _MessagesPageState extends State<MessagesPage> {
     }
   }
 
-  Future<void> _open(MessageConversation conversation) async {
-    final platform = _platform;
-    if (platform == null) return;
+  void _sortConversations() {
+    _conversations = [..._conversations]
+      ..sort((a, b) {
+        final atA = _previewAts[_key(a)];
+        final atB = _previewAts[_key(b)];
+        if (atA == null && atB == null) return 0;
+        if (atA == null) return 1;
+        if (atB == null) return -1;
+        return atB.compareTo(atA);
+      });
+  }
+
+  Future<void> _prefetchAll(List<MessageConversation> list) async {
+    const concurrency = 3;
+    var i = 0;
+    Future<void> worker() async {
+      while (true) {
+        final index = i++;
+        if (index >= list.length) return;
+        final c = list[index];
+        try {
+          await Future.wait([
+            _fetchHistory(c, days: 7, limit: 100),
+            _fetchMembers(c),
+          ]);
+        } on TransportException {
+          // 预取失败不影响列表；打开时再拉。
+        }
+        if (!mounted) return;
+        setState(() => _sortConversations());
+      }
+    }
+
+    await Future.wait([for (var n = 0; n < concurrency; n++) worker()]);
+  }
+
+  Future<void> _open(
+    MessageConversation conversation, {
+    bool fromUser = true,
+  }) async {
+    final key = _key(conversation);
+    final cachedMessages = _historyCache[key];
+    final cachedMembers = _membersCache[key];
+    final cacheHit = cachedMessages != null;
     setState(() {
       _current = conversation;
-      _messages = const [];
-      _members = const [];
+      _messages = cachedMessages ?? const [];
+      _members = cachedMembers ?? const [];
+      _loadingHistory = !cacheHit;
       _error = null;
     });
     _poll?.cancel();
-    await Future.wait([_loadMembers(), _loadHistory()]);
-    if (!mounted) return;
     _poll = Timer.periodic(
       const Duration(seconds: 8),
-      (_) => _loadHistory(silent: true, recentOnly: true),
+      (_) => _loadHistory(
+        conversation: conversation,
+        silent: true,
+        recentOnly: true,
+      ),
     );
+    await Future.wait([
+      _loadMembers(conversation: conversation, silent: cacheHit),
+      _loadHistory(conversation: conversation, silent: cacheHit),
+    ]);
   }
 
-  Future<void> _loadMembers() async {
+  Future<void> _fetchMembers(MessageConversation conversation) async {
     final transport = widget.controller.transport;
-    final platform = _platform;
-    final conversation = _current;
-    if (transport == null || platform == null || conversation == null) return;
+    final platform = _platformOf(conversation);
+    if (transport == null || platform == null) return;
     if (!platform.capabilities.members) return;
     try {
       final raw = await transport.call('messages.members', {
-        'platform': platform.id,
+        'platform': conversation.platform,
         'conversation_id': conversation.id,
       });
       final list = [
         for (final item in (raw as List?) ?? const [])
           if (item is Map<String, dynamic>) MessageMember.fromJson(item),
       ];
-      if (!mounted || _current?.id != conversation.id) return;
-      setState(() => _members = list);
-      _inferSelf(list);
+      if (!mounted) return;
+      _membersCache[_key(conversation)] = list;
+      _inferSelf(list, platformId: conversation.platform);
+      if (_current != null &&
+          _current!.platform == conversation.platform &&
+          _current!.id == conversation.id) {
+        setState(() => _members = list);
+      }
     } on TransportException {
       // 成员拿不到不影响历史展示。
     }
   }
 
-  void _inferSelf(List<MessageMember> members) {
-    final platform = _platform;
-    if (platform == null || _selfIds.containsKey(platform.id)) return;
+  Future<void> _loadMembers({
+    MessageConversation? conversation,
+    bool silent = false,
+  }) async {
+    final target = conversation ?? _current;
+    if (target == null) return;
+    await _fetchMembers(target);
+  }
+
+  void _inferSelf(List<MessageMember> members, {required String platformId}) {
+    if (_selfIds.containsKey(platformId)) return;
     final profile = widget.controller.profile;
     if (profile == null || profile.name.trim().isEmpty) return;
     final matches = members
         .where((member) => member.name.trim() == profile.name.trim())
         .toList();
     if (matches.length == 1) {
-      _selfIds[platform.id] = matches.single.id;
+      _selfIds[platformId] = matches.single.id;
     }
   }
 
-  Future<void> _loadHistory({
-    bool silent = false,
+  Future<List<MsgMessage>> _fetchHistory(
+    MessageConversation conversation, {
+    int days = 7,
+    int limit = 100,
     bool recentOnly = false,
   }) async {
     final transport = widget.controller.transport;
-    final platform = _platform;
-    final conversation = _current;
-    if (transport == null || platform == null || conversation == null) return;
-    if (!platform.capabilities.history) return;
+    final platform = _platformOf(conversation);
+    if (transport == null || platform == null) return const [];
+    if (!platform.capabilities.history) return const [];
+    final raw = await transport.call('messages.history', {
+      'platform': conversation.platform,
+      'conversation_id': conversation.id,
+      'days': recentOnly ? 1 : days,
+      'limit': limit,
+    });
+    final incoming = [
+      for (final item in (raw as List?) ?? const [])
+        if (item is Map<String, dynamic>) MsgMessage.fromJson(item),
+    ];
+    if (!mounted) return const [];
+    final key = _key(conversation);
+    final previous = _historyCache[key] ?? const <MsgMessage>[];
+    final merged = <String, MsgMessage>{
+      for (final message in previous) message.id: message,
+      for (final message in incoming) message.id: message,
+    };
+    final list = merged.values.toList()
+      ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
+    _historyCache[key] = list;
+    if (list.isNotEmpty) {
+      final last = list.last;
+      _previews[key] = last.displayText;
+      _previewAts[key] = last.at;
+    }
+    return list;
+  }
+
+  Future<void> _loadHistory({
+    MessageConversation? conversation,
+    bool silent = false,
+    bool recentOnly = false,
+  }) async {
+    final target = conversation ?? _current;
+    if (target == null) return;
     if (!silent) setState(() => _loadingHistory = true);
     try {
-      // 轮询窗口收窄到 1 天，避免每次拉满 7 天；首屏仍用 7 天。
-      final raw = await transport.call('messages.history', {
-        'platform': platform.id,
-        'conversation_id': conversation.id,
-        'days': recentOnly ? 1 : 7,
-        'limit': 100,
-      });
-      final incoming = [
-        for (final item in (raw as List?) ?? const [])
-          if (item is Map<String, dynamic>) MsgMessage.fromJson(item),
-      ];
-      if (!mounted || _current?.id != conversation.id) return;
-      final merged = <String, MsgMessage>{
-        for (final message in _messages) message.id: message,
-        for (final message in incoming) message.id: message,
-      };
-      final list = merged.values.toList()
-        ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
+      final list = await _fetchHistory(target, recentOnly: recentOnly);
+      if (!mounted) return;
+      final stillCurrent =
+          _current != null &&
+          _current!.platform == target.platform &&
+          _current!.id == target.id;
+      if (!stillCurrent) return;
       final atBottom =
           !_scroll.hasClients ||
           _scroll.position.maxScrollExtent - _scroll.position.pixels < 80;
-      if (list.isNotEmpty) {
-        final last = list.last;
-        _previews[conversation.id] = last.displayText;
-        _previewAts[conversation.id] = last.at;
-      }
       setState(() {
         _messages = list;
         _error = null;
+        _sortConversations();
       });
       if (!silent || atBottom) _scrollToBottom();
     } on TransportException catch (error) {
@@ -270,23 +401,11 @@ class _MessagesPageState extends State<MessagesPage> {
     return '${error.code}${error.message.isEmpty ? '' : '：${error.message}'}';
   }
 
-  Future<void> _selectPlatform(MessagePlatform platform) async {
-    if (_platform?.id == platform.id) return;
-    setState(() {
-      _platform = platform;
-      _current = null;
-      _conversations = const [];
-      _messages = const [];
-      _members = const [];
-    });
-    await _loadConversations();
-  }
-
   Future<void> _send({String? replyQuote}) async {
     var text = _input.text.trim();
     final transport = widget.controller.transport;
-    final platform = _platform;
     final conversation = _current;
+    final platform = _platformOf(conversation);
     if (text.isEmpty ||
         _sending ||
         transport == null ||
@@ -302,7 +421,7 @@ class _MessagesPageState extends State<MessagesPage> {
     setState(() => _sending = true);
     try {
       final result = await transport.call('messages.send', {
-        'platform': platform.id,
+        'platform': conversation.platform,
         'conversation_id': conversation.id,
         'text': text,
       });
@@ -315,18 +434,26 @@ class _MessagesPageState extends State<MessagesPage> {
         }
         final sent = MsgMessage.fromJson(payload);
         if (sent.id.isNotEmpty) {
+          final key = _key(conversation);
           _localStates[sent.id] = _MessageState.sent;
-          _previews[conversation.id] = sent.displayText;
-          _previewAts[conversation.id] = sent.at;
+          _previews[key] = sent.displayText;
+          _previewAts[key] = sent.at;
+          final next = [..._messages, sent]
+            ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
+          _historyCache[key] = next;
           setState(() {
-            _messages = [..._messages, sent]
-              ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
+            _messages = next;
+            _sortConversations();
           });
         }
       }
       if (!mounted) return;
       _input.clear();
-      await _loadHistory(silent: true, recentOnly: true);
+      await _loadHistory(
+        conversation: conversation,
+        silent: true,
+        recentOnly: true,
+      );
       _scrollToBottom();
     } on TransportException catch (error) {
       if (!mounted) return;
@@ -353,8 +480,8 @@ class _MessagesPageState extends State<MessagesPage> {
 
   Future<void> _recall(MsgMessage message) async {
     final transport = widget.controller.transport;
-    final platform = _platform;
     final conversation = _current;
+    final platform = _platformOf(conversation);
     if (transport == null || platform == null || conversation == null) return;
     final ok = await showDialog<bool>(
       context: context,
@@ -376,14 +503,25 @@ class _MessagesPageState extends State<MessagesPage> {
     if (ok != true) return;
     try {
       await transport.call('messages.recall', {
-        'platform': platform.id,
+        'platform': conversation.platform,
         'conversation_id': conversation.id,
         'message_id': message.id,
       });
       if (!mounted) return;
+      final key = _key(conversation);
+      final next = _messages.where((item) => item.id != message.id).toList();
+      _historyCache[key] = next;
+      _localStates.remove(message.id);
+      if (next.isNotEmpty) {
+        _previews[key] = next.last.displayText;
+        _previewAts[key] = next.last.at;
+      } else {
+        _previews.remove(key);
+        _previewAts.remove(key);
+      }
       setState(() {
-        _messages = _messages.where((item) => item.id != message.id).toList();
-        _localStates.remove(message.id);
+        _messages = next;
+        _sortConversations();
       });
     } on TransportException catch (error) {
       if (!mounted) return;
@@ -393,24 +531,26 @@ class _MessagesPageState extends State<MessagesPage> {
 
   Future<void> _manage(String action) async {
     final transport = widget.controller.transport;
-    final platform = _platform;
     final conversation = _current;
-    if (transport == null || platform == null) return;
+    if (transport == null) return;
     try {
       switch (action) {
         case 'create':
+          final createPlatform = _createPlatform;
+          if (createPlatform == null) return;
           final name = await _prompt('新建群聊', '群名称');
           if (name == null) return;
           final created = await transport.call('messages.create', {
-            'platform': platform.id,
+            'platform': createPlatform.id,
             'name': name,
           });
-          await _loadConversations();
+          await _loadAllConversations();
           if (created is Map) {
             final id = '${created['id'] ?? ''}';
+            final platformId = '${created['platform'] ?? createPlatform.id}';
             if (id.isNotEmpty) {
               for (final item in _conversations) {
-                if (item.id == id) {
+                if (item.platform == platformId && item.id == id) {
                   await _open(item);
                   break;
                 }
@@ -418,7 +558,8 @@ class _MessagesPageState extends State<MessagesPage> {
             }
           }
         case 'rename':
-          if (conversation == null) return;
+          final platform = _platformOf(conversation);
+          if (conversation == null || platform == null) return;
           final name = await _prompt(
             '重命名群聊',
             '新名称',
@@ -426,13 +567,14 @@ class _MessagesPageState extends State<MessagesPage> {
           );
           if (name == null) return;
           await transport.call('messages.rename', {
-            'platform': platform.id,
+            'platform': conversation.platform,
             'conversation_id': conversation.id,
             'name': name,
           });
-          await _loadConversations();
+          await _loadAllConversations();
         case 'dissolve':
-          if (conversation == null) return;
+          final platform = _platformOf(conversation);
+          if (conversation == null || platform == null) return;
           final ok = await showDialog<bool>(
             context: context,
             builder: (context) => AlertDialog(
@@ -452,12 +594,13 @@ class _MessagesPageState extends State<MessagesPage> {
           );
           if (ok != true) return;
           await transport.call('messages.dissolve', {
-            'platform': platform.id,
+            'platform': conversation.platform,
             'conversation_id': conversation.id,
           });
-          await _loadConversations();
+          await _loadAllConversations();
         case 'add':
-          if (conversation == null) return;
+          final platform = _platformOf(conversation);
+          if (conversation == null || platform == null) return;
           final ids = await _prompt('添加成员', '成员 ID（逗号分隔）');
           if (ids == null) return;
           final memberIds = ids
@@ -467,22 +610,25 @@ class _MessagesPageState extends State<MessagesPage> {
               .toList();
           if (memberIds.isEmpty) return;
           await transport.call('messages.addMembers', {
-            'platform': platform.id,
+            'platform': conversation.platform,
             'conversation_id': conversation.id,
             'member_ids': memberIds,
           });
-          await _loadMembers();
+          await _loadMembers(conversation: conversation);
           _showSnack('已添加 ${memberIds.length} 位成员');
         case 'remove':
-          if (conversation == null || _members.isEmpty) return;
+          final platform = _platformOf(conversation);
+          if (conversation == null || platform == null || _members.isEmpty) {
+            return;
+          }
           final member = await _pickMember();
           if (member == null) return;
           await transport.call('messages.removeMember', {
-            'platform': platform.id,
+            'platform': conversation.platform,
             'conversation_id': conversation.id,
             'member_id': member.id,
           });
-          await _loadMembers();
+          await _loadMembers(conversation: conversation);
           _showSnack('已移除 ${member.name}');
       }
     } on TransportException catch (error) {
@@ -577,25 +723,23 @@ class _MessagesPageState extends State<MessagesPage> {
           final wide = constraints.maxWidth >= 880;
           final list = _ConversationPane(
             width: 300,
-            platforms: _platforms,
-            platform: _platform,
             conversations: _conversations,
             selected: _current,
             previews: _previews,
             previewAts: _previewAts,
+            conversationKey: _key,
             loading: _loadingPlatforms || _loadingConversations,
             error: _error,
-            onPlatform: _selectPlatform,
             onSelect: (conversation) {
               _open(conversation);
               setState(() => _narrowThread = true);
             },
-            onCreate: _caps.createConversation ? () => _manage('create') : null,
+            onCreate: _createPlatform != null ? () => _manage('create') : null,
             onRetry: _loadPlatforms,
           );
           final thread = _ThreadPane(
-            key: ValueKey(_current?.id ?? ''),
-            platform: _platform,
+            key: ValueKey(_current == null ? '' : _key(_current!)),
+            platform: _platformOf(_current),
             conversation: _current,
             members: _members,
             messages: _messages,
@@ -670,36 +814,32 @@ class _MessagesPageState extends State<MessagesPage> {
 }
 
 // ---------------------------------------------------------------------------
-// 左侧：平台 + 会话列表
+// 左侧：合并会话列表（无平台切换）
 // ---------------------------------------------------------------------------
 
 class _ConversationPane extends StatelessWidget {
   const _ConversationPane({
     required this.width,
-    required this.platforms,
-    required this.platform,
     required this.conversations,
     required this.selected,
     required this.previews,
     required this.previewAts,
+    required this.conversationKey,
     required this.loading,
     required this.error,
-    required this.onPlatform,
     required this.onSelect,
     required this.onCreate,
     required this.onRetry,
   });
 
   final double width;
-  final List<MessagePlatform> platforms;
-  final MessagePlatform? platform;
   final List<MessageConversation> conversations;
   final MessageConversation? selected;
   final Map<String, String> previews;
   final Map<String, DateTime> previewAts;
+  final String Function(MessageConversation) conversationKey;
   final bool loading;
   final String? error;
-  final ValueChanged<MessagePlatform> onPlatform;
   final ValueChanged<MessageConversation> onSelect;
   final VoidCallback? onCreate;
   final VoidCallback onRetry;
@@ -737,21 +877,6 @@ class _ConversationPane extends StatelessWidget {
               ),
             ),
           ),
-          if (platforms.length > 1)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-              child: Wrap(
-                spacing: 6,
-                children: [
-                  for (final item in platforms)
-                    ChoiceChip(
-                      label: Text(item.name),
-                      selected: item.id == platform?.id,
-                      onSelected: (_) => onPlatform(item),
-                    ),
-                ],
-              ),
-            ),
           if (loading) const LinearProgressIndicator(minHeight: 2),
           if (error != null)
             Padding(
@@ -785,17 +910,16 @@ class _ConversationPane extends StatelessWidget {
                     itemCount: conversations.length,
                     itemBuilder: (context, index) {
                       final conversation = conversations[index];
-                      final selectedHere = conversation.id == selected?.id;
+                      final key = conversationKey(conversation);
+                      final selectedHere =
+                          selected?.platform == conversation.platform &&
+                          selected?.id == conversation.id;
                       return _ConversationRow(
                         conversation: conversation,
                         selected: selectedHere,
                         // 选中会话不展示 last 预览，避免与气泡正文重复（测试按 findsOneWidget）。
-                        preview: selectedHere
-                            ? ''
-                            : (previews[conversation.id] ?? ''),
-                        previewAt: selectedHere
-                            ? null
-                            : previewAts[conversation.id],
+                        preview: selectedHere ? '' : (previews[key] ?? ''),
+                        previewAt: selectedHere ? null : previewAts[key],
                         onTap: () => onSelect(conversation),
                       );
                     },

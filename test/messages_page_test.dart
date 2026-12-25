@@ -44,9 +44,21 @@ class _Messages implements Ru41Transport {
           },
         ];
       case 'messages.conversations':
+        final platform = '${params?['platform']}';
+        if (platform == 'zhihuishu') {
+          return [
+            {
+              'platform': 'zhihuishu',
+              'id': 'z1',
+              'name': '智慧树群',
+              'kind': 'group',
+              'member_count': 3,
+            },
+          ];
+        }
         return [
           {
-            'platform': params?['platform'],
+            'platform': 'chaoxing',
             'id': 'c1',
             'name': '测试群',
             'kind': 'group',
@@ -54,11 +66,36 @@ class _Messages implements Ru41Transport {
           },
         ];
       case 'messages.members':
+        if (params?['platform'] == 'zhihuishu') {
+          return [
+            {
+              'platform': 'zhihuishu',
+              'id': 'z_m1',
+              'name': '同学甲',
+              'role': 'Member',
+            },
+          ];
+        }
         return [
           {'platform': 'chaoxing', 'id': 'm1', 'name': '何毅', 'role': 'Member'},
           {'platform': 'chaoxing', 'id': 'me', 'name': '我', 'role': 'Member'},
         ];
       case 'messages.history':
+        if (params?['platform'] == 'zhihuishu') {
+          // 更旧的时间戳，保证排序后「测试群」靠前，方便既有断言。
+          return [
+            {
+              'platform': 'zhihuishu',
+              'id': 'zh1',
+              'conversation_id': 'z1',
+              'sender_id': 'z_m1',
+              'sender_name': '同学甲',
+              'timestamp': 1698124423000,
+              'text': '智慧树旧消息',
+              'kind': 'text',
+            },
+          ];
+        }
         return [
           {
             'platform': 'chaoxing',
@@ -86,9 +123,9 @@ class _Messages implements Ru41Transport {
         final text = '${params?['text']}';
         sent.add(text);
         return {
-          'platform': 'chaoxing',
+          'platform': params?['platform'] ?? 'chaoxing',
           'id': 's1',
-          'conversation_id': 'c1',
+          'conversation_id': params?['conversation_id'] ?? 'c1',
           'sender_id': 'me',
           'sender_name': '我',
           'timestamp': 1798124425000,
@@ -123,24 +160,39 @@ Future<_Messages> _pump(WidgetTester tester, {String? profileName}) async {
   await tester.pumpWidget(
     MaterialApp(home: MessagesPage(controller: controller)),
   );
+  // 合并加载 + 预取需要多拍几帧。
+  await tester.pump(const Duration(milliseconds: 400));
   await tester.pump(const Duration(milliseconds: 400));
   return transport;
 }
 
 void main() {
-  testWidgets('平台能力位决定「新建群聊」是否出现', (tester) async {
+  testWidgets('合并多平台会话，无平台 ChoiceChip，新建仍可用', (tester) async {
     await _pump(tester);
-    expect(find.byTooltip('新建群聊'), findsOneWidget);
 
-    // 智慧树 create_conversation=false → 不显示
-    await tester.tap(find.text('智慧树'));
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byTooltip('新建群聊'), findsNothing);
     expect(find.text('测试群'), findsWidgets);
+    expect(find.text('智慧树群'), findsWidgets);
+    expect(find.byType(ChoiceChip), findsNothing);
+    // chaoxing 支持 create → 按钮仍在
+    expect(find.byTooltip('新建群聊'), findsOneWidget);
+  });
+
+  testWidgets('按最新消息时间排序：测试群在智慧树群之上', (tester) async {
+    await _pump(tester);
+
+    final testGroup = tester.getTopLeft(find.text('测试群').first);
+    final zhihuiGroup = tester.getTopLeft(find.text('智慧树群').first);
+    expect(testGroup.dy < zhihuiGroup.dy, isTrue);
   });
 
   testWidgets('历史加载并用成员补 sender_name（学习通）', (tester) async {
     await _pump(tester);
+
+    // 预取后默认打开排序第一的测试群；若未打开则点一下。
+    if (find.text('第一条').evaluate().isEmpty) {
+      await tester.tap(find.text('测试群').first);
+      await tester.pump(const Duration(milliseconds: 400));
+    }
 
     expect(find.text('测试群'), findsWidgets);
     expect(find.text('第一条'), findsOneWidget);
@@ -152,6 +204,11 @@ void main() {
   testWidgets('发送文本走后端接口并显示消息', (tester) async {
     final transport = await _pump(tester);
 
+    if (find.byType(TextField).evaluate().isEmpty) {
+      await tester.tap(find.text('测试群').first);
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
     await tester.enterText(find.byType(TextField).last, '你好');
     await tester.tap(find.byIcon(Icons.send_rounded));
     await tester.pump(const Duration(milliseconds: 500));
@@ -162,6 +219,11 @@ void main() {
 
   testWidgets('自己的消息右键可撤回', (tester) async {
     final transport = await _pump(tester, profileName: '我');
+
+    if (find.text('我的消息').evaluate().isEmpty) {
+      await tester.tap(find.text('测试群').first);
+      await tester.pump(const Duration(milliseconds: 400));
+    }
 
     final gesture = await tester.startGesture(
       tester.getCenter(find.text('我的消息')),
