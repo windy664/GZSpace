@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=GZSpace
+Comment=Ru41 多平台客户端
+Exec=gzspace %u
+Icon=gzspace
+Terminal=false
+Categories=Utility;Office;
+MimeType=x-scheme-handler/gzspace;

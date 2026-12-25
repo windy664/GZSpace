@@ -1,10 +1,30 @@
+import 'dart:io';
+
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'core/app_controller.dart';
+import 'platform/notifications.dart';
 import 'ui/home_page.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // 桌面三端：统一初始窗口尺寸与最小尺寸，避免内容被压扁。
+  if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
+    await windowManager.ensureInitialized();
+    const options = WindowOptions(
+      size: Size(1280, 820),
+      minimumSize: Size(720, 560),
+      center: true,
+      title: 'GZSpace',
+    );
+    await windowManager.waitUntilReadyToShow(options, () async {
+      await windowManager.show();
+      await windowManager.focus();
+    });
+  }
+  await Notifications.instance.init();
   runApp(GzSpaceApp(controller: AppController()));
 }
 

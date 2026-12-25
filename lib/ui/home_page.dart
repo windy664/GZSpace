@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:app_links/app_links.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -22,6 +25,47 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int _index = 0;
+  StreamSubscription<Uri>? _links;
+  final _appLinks = AppLinks();
+
+  /// 深链：`gzspace://calendar` / `gzspace://affairs` / `gzspace://knowledge` …
+  static const _deepLinkPages = {
+    'chat': 0,
+    'social': 1,
+    'calendar': 2,
+    'affairs': 3,
+    'knowledge': 4,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _links = _appLinks.uriLinkStream.listen(_handleLink);
+    _appLinks
+        .getInitialLink()
+        .then((uri) {
+          if (uri != null) _handleLink(uri);
+        })
+        .catchError((Object _) {
+          // 桌面端没有深链注册时忽略。
+        });
+  }
+
+  @override
+  void dispose() {
+    _links?.cancel();
+    super.dispose();
+  }
+
+  void _handleLink(Uri uri) {
+    if (uri.scheme != 'gzspace') return;
+    final target = uri.host.isNotEmpty
+        ? uri.host
+        : (uri.pathSegments.isEmpty ? '' : uri.pathSegments.first);
+    final index = _deepLinkPages[target];
+    if (index == null) return;
+    setState(() => _index = index);
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -12,6 +12,8 @@ import 'chat.dart';
 import 'config.dart';
 import 'ffi_transport.dart';
 import 'http_transport.dart';
+import '../platform/notifications.dart';
+import 'secure_config.dart';
 import 'local_store.dart';
 import 'models.dart';
 import 'models_local.dart';
@@ -46,6 +48,13 @@ class AppController extends ChangeNotifier {
     : _store = store ?? LocalStore();
 
   final LocalStore _store;
+
+  /// 运行期连接配置（钥匙串优先，缺省用编译期注入）。
+  String _baseUrl = AppConfig.baseUrl;
+  String _token = AppConfig.token;
+
+  String get baseUrl => _baseUrl;
+  String get token => _token;
 
   Ru41Transport? _transport;
   Ru41Transport? get transport => _transport;
@@ -191,7 +200,7 @@ class AppController extends ChangeNotifier {
 
   bool get connected => _transport != null;
 
-  String get endpoint => _transport?.label ?? AppConfig.baseUrl;
+  String get endpoint => _transport?.label ?? _baseUrl;
 
   bool get isFfi => _transport is FfiTransport;
 
@@ -203,6 +212,12 @@ class AppController extends ChangeNotifier {
 
   Future<void> bootstrap() async {
     try {
+      // 先读钥匙串里的连接配置；没有再用编译期注入的默认值。
+      final saved = await SecureConfig.load();
+      if (saved != null) {
+        _baseUrl = saved.baseUrl;
+        _token = saved.token;
+      }
       await _restoreLocal();
       _transport ??= await _createTransport();
     } catch (error) {
@@ -523,6 +538,32 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 任务从「进行中」变成终态时弹一条系统通知。
+  /// 首次加载（previous 为空）不播报，避免每次启动刷一屏。
+  void _notifyTaskTransitions(
+    Map<int, TaskStatus> previous,
+    List<TaskItem> next,
+  ) {
+    if (previous.isEmpty) return;
+    for (final task in next) {
+      final old = previous[task.id];
+      if (old == null || old == task.status || !task.status.isTerminal) {
+        continue;
+      }
+      final title = switch (task.status) {
+        TaskStatus.succeeded => '任务 #${task.id} 完成',
+        TaskStatus.failed => '任务 #${task.id} 失败',
+        TaskStatus.cancelled => '任务 #${task.id} 已取消',
+        _ => '任务 #${task.id}',
+      };
+      final body = (task.summary ?? '').trim();
+      Notifications.instance.show(
+        title: title,
+        body: body.isEmpty ? null : body,
+      );
+    }
+  }
+
   Future<Ru41Transport> _createTransport() async {
     if (AppConfig.useFfi) {
       final lib = AppConfig.ffiLibrary;
@@ -539,7 +580,7 @@ class AppController extends ChangeNotifier {
       await ffi.primeStatus();
       return ffi;
     }
-    return HttpTransport(baseUrl: AppConfig.baseUrl, token: AppConfig.token);
+    return HttpTransport(baseUrl: _baseUrl, token: _token);
   }
 
   Future<void> refreshAll() async {
@@ -555,7 +596,10 @@ class AppController extends ChangeNotifier {
         transport.call('todos.overview', {'limit': 100}),
         transport.call('meta.status'),
       ]);
-      tasks = _decodeList(results[0], TaskItem.fromJson);
+      final previous = {for (final item in tasks) item.id: item.status};
+      final next = _decodeList(results[0], TaskItem.fromJson);
+      _notifyTaskTransitions(previous, next);
+      tasks = next;
       interactions = _decodeList(results[1], Interaction.fromDocument);
       final overview = results[2];
       todos = overview is Map<String, dynamic>
@@ -1181,6 +1225,43 @@ class AppController extends ChangeNotifier {
     }
     return '${error.statusCode} ${error.code}'
         '${error.message.isEmpty ? '' : '：${error.message}'}';
+  }
+
+  /// 保存新连接配置并立刻重连（钥匙串不可用时仍生效于当前进程）。
+  Future<({bool stored})> reconnect({
+    required String baseUrl,
+    required String token,
+  }) async {
+    final normalized = baseUrl.trim();
+    if (normalized.isEmpty) {
+      return (stored: false);
+    }
+    final stored = await SecureConfig.save(baseUrl: normalized, token: token);
+    _baseUrl = normalized;
+    _token = token.trim();
+    _eventSub?.cancel();
+    _eventSub = null;
+    await _transport?.dispose();
+    _transport = null;
+    lastError = null;
+    eventsOnline = false;
+    notifyListeners();
+    try {
+      _transport = await _createTransport();
+      await refreshAll();
+      await loadBackends();
+      _listenEvents();
+      eventsOnline = isFfi;
+    } catch (error) {
+      lastError = _describe(error);
+    }
+    notifyListeners();
+    return (stored: stored);
+  }
+
+  /// 清掉钥匙串里的覆盖值（下次启动回到编译期默认）。
+  Future<void> clearSavedConnection() async {
+    await SecureConfig.clear();
   }
 
   @override

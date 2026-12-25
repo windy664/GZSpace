@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:material_ui/material_ui.dart';
@@ -107,6 +110,7 @@ class _KnowledgePageState extends State<KnowledgePage> {
               title: _title,
               onChanged: (content) => _selected?.content = content,
               onTitle: _renameSelected,
+              onImport: _importNote,
             );
           }
           return Row(
@@ -132,6 +136,7 @@ class _KnowledgePageState extends State<KnowledgePage> {
                   title: _title,
                   onChanged: (content) => _selected?.content = content,
                   onTitle: _renameSelected,
+                  onImport: _importNote,
                 ),
               ),
             ],
@@ -139,6 +144,28 @@ class _KnowledgePageState extends State<KnowledgePage> {
         },
       ),
     );
+  }
+
+  /// 从磁盘导入一个 .md，作为根目录下的一篇新笔记。
+  Future<void> _importNote() async {
+    const typeGroup = XTypeGroup(
+      label: 'Markdown',
+      extensions: ['md', 'markdown', 'txt'],
+    );
+    final file = await openFile(acceptedTypeGroups: [typeGroup]);
+    if (file == null || !mounted) return;
+    final content = await file.readAsString();
+    if (!mounted) return;
+    final node = KNode.note(
+      'n${DateTime.now().microsecondsSinceEpoch}',
+      file.name,
+      content,
+    );
+    setState(() {
+      _tree.add(node);
+      _selected = node;
+      _title.text = node.name;
+    });
   }
 
   void _renameSelected(String title) {
@@ -508,12 +535,14 @@ class _MarkdownEditor extends StatefulWidget {
     required this.title,
     required this.onChanged,
     required this.onTitle,
+    required this.onImport,
   });
 
   final KNode? node;
   final TextEditingController title;
   final ValueChanged<String> onChanged;
   final ValueChanged<String> onTitle;
+  final VoidCallback onImport;
 
   @override
   State<_MarkdownEditor> createState() => _MarkdownEditorState();
@@ -627,6 +656,19 @@ class _MarkdownEditorState extends State<_MarkdownEditor> {
                     color: theme.colorScheme.outline,
                   ),
                 ),
+              const SizedBox(width: 6),
+              IconButton(
+                tooltip: '导入 Markdown',
+                onPressed: widget.onImport,
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.file_open_outlined, size: 18),
+              ),
+              IconButton(
+                tooltip: '导出当前笔记',
+                onPressed: _export,
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.save_alt, size: 18),
+              ),
             ],
           ),
         ),
@@ -768,6 +810,20 @@ class _MarkdownEditorState extends State<_MarkdownEditor> {
         ),
       ],
     );
+  }
+
+  /// 导出当前笔记（先把正在编辑的块写回，避免导出旧内容）。
+  Future<void> _export() async {
+    _commit();
+    final node = widget.node;
+    if (node == null) return;
+    final location = await getSaveLocation(suggestedName: node.name);
+    if (location == null || !mounted) return;
+    await File(location.path).writeAsString(node.content, flush: true);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('已导出到 ${location.path}')));
   }
 
   void _wrap(String before, String after) {
