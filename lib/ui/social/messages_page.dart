@@ -514,7 +514,11 @@ class _MessagesPageState extends State<MessagesPage> {
             children: [
               for (final member in _members)
                 ListTile(
-                  leading: CircleAvatar(child: Text(member.initial)),
+                  leading: _PersonAvatar(
+                    name: member.name,
+                    url: member.avatar,
+                    size: 36,
+                  ),
                   title: Text(member.name),
                   subtitle: member.role.isEmpty ? null : Text(member.role),
                   onTap: () => Navigator.of(context).pop(member),
@@ -613,7 +617,11 @@ class _MessagesPageState extends State<MessagesPage> {
                     for (final member in _members)
                       ListTile(
                         dense: true,
-                        leading: CircleAvatar(child: Text(member.initial)),
+                        leading: _PersonAvatar(
+                          name: member.name,
+                          url: member.avatar,
+                          size: 36,
+                        ),
                         title: Text(member.name),
                         subtitle: member.role.isEmpty
                             ? null
@@ -803,17 +811,13 @@ class _ConversationRowState extends State<_ConversationRow> {
           ),
           child: Row(
             children: [
-              CircleAvatar(
-                radius: 18,
-                backgroundColor: theme.colorScheme.primaryContainer,
-                child: Text(
-                  conversation.initial,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: theme.colorScheme.onPrimaryContainer,
-                  ),
-                ),
+              _PersonAvatar(
+                name: conversation.name,
+                url: conversation.avatar,
+                group: conversation.isGroup,
+                size: 38,
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -923,15 +927,11 @@ class _ThreadPane extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.arrow_back, size: 20),
                   ),
-                CircleAvatar(
-                  radius: 17,
-                  backgroundColor: theme.colorScheme.primaryContainer,
-                  child: Text(
-                    conversation.initial,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: theme.colorScheme.onPrimaryContainer,
-                    ),
-                  ),
+                _PersonAvatar(
+                  name: conversation.name,
+                  url: conversation.avatar,
+                  group: conversation.isGroup,
+                  size: 34,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -1119,6 +1119,77 @@ class _ThreadPane extends StatelessWidget {
           onSelected: () => onManage('dissolve'),
         ),
     ]);
+  }
+}
+
+/// 头像：有 URL 用网络图；失败/缺失时群用图标、个人用首字母（对齐早期 demo）。
+class _PersonAvatar extends StatelessWidget {
+  const _PersonAvatar({
+    required this.name,
+    this.url,
+    this.group = false,
+    this.size = 38,
+  });
+
+  final String name;
+  final String? url;
+  final bool group;
+  final double size;
+
+  String get _initial =>
+      name.trim().isEmpty ? '?' : name.trim().substring(0, 1);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final bg = group
+        ? theme.colorScheme.secondaryContainer
+        : theme.colorScheme.primaryContainer;
+    final fg = group
+        ? theme.colorScheme.onSecondaryContainer
+        : theme.colorScheme.onPrimaryContainer;
+    final fallback = group
+        ? Icon(Icons.groups_2_outlined, size: size * 0.5, color: fg)
+        : Text(
+            _initial,
+            style: theme.textTheme.titleSmall?.copyWith(color: fg),
+          );
+    final trimmed = url?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+        alignment: Alignment.center,
+        child: fallback,
+      );
+    }
+    return ClipOval(
+      child: Image.network(
+        trimmed,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, _, _) => Container(
+          width: size,
+          height: size,
+          color: bg,
+          alignment: Alignment.center,
+          child: fallback,
+        ),
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+          return Container(
+            width: size,
+            height: size,
+            color: bg,
+            alignment: Alignment.center,
+            child: fallback,
+          );
+        },
+      ),
+    );
   }
 }
 
