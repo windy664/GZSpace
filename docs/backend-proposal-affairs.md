@@ -128,7 +128,58 @@ WebView 五端已统一（`webview_all`，API 兼容 `webview_flutter`）：
 而且只加载一张表单页，不是整站。真正会卡的是「把事务中心整站塞进 WebView 当 UI」，
 这正是本方案要避免的。
 
-## 5. 实现顺序
+## 5. 前端已按这个契约写好（只等接口）
+
+`lib/ui/affairs/affairs_page.dart` 已经在调 `affairs.list`，字段按下面解析；
+接口一上线就自动从演示数据切到真数据（失败时保持演示数据并显示「演示数据」角标）。
+
+```json
+{
+  "meta": { "success": true },
+  "data": [
+    {
+      "id": "a0c4de2c-2c16-4deb-89bc-d5084b506f68",
+      "name": "智慧树AI教学中心",
+      "department": "教务处",
+      "tab": "yyzx",
+      "category": "业务应用类",
+      "kind": "link",
+      "url": "https://zhsoc.zhihuishu.com/",
+      "heat": 98
+    },
+    {
+      "id": "b3c1…",
+      "name": "二级学院代申请政审",
+      "department": "学生处(党委学生工作部)",
+      "tab": "bsdt",
+      "category": "一网通办类",
+      "kind": "form",
+      "url": "https://ehall.gzus.edu.cn/bpm/r?wf_num=R_S003_B036&processId=…",
+      "heat": 3
+    }
+  ]
+}
+```
+
+字段约定：
+
+| 字段 | 说明 |
+|---|---|
+| `tab` | `bsdt` / `yyzx` / `xgsw`，来自 `myPage.sort[]` 的归属 |
+| `category` | `types[].name`（一网通办类、业务应用类、学工管理…） |
+| `kind` | `processId` 非空 → `form`，否则 `link` |
+| `url` | 原样返回 `url`（空则用 `phoneUrl`） |
+
+## 6. 验收用例（后端自测）
+
+1. 未登录/会话过期 → 后端自动 CAS 重登，接口仍 200；
+2. `affairs/tabs` 返回 3 个页签，数量与 `myPage` 一致；
+3. `affairs?tab=bsdt` 46 条、`yyzx` 12 条、`xgsw` 6 条（以当日数据为准）；
+4. `q=政审` 过滤后只剩名称/部门/分类命中的卡片；
+5. `POST affairs/{id}/launch` 返回的 URL 在无会话的浏览器里打开，
+   能落到目标页而不是登录页；ST 复用第二次应失败（一次性）。
+
+## 7. 实现顺序
 
 1. 后端：`affairs/tabs` + `affairs` 两个只读接口（CAS 会话 + 归一化 + 缓存）。
 2. 前端：办事项页接真数据（当前为演示数据，字段已对齐）。
