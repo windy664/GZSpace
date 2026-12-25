@@ -93,14 +93,22 @@ GET  /api/v1/affairs?tab=bsdt&page=1&size=100&q=政审
 - 缓存 10–30 分钟；`myPage` 页签与 68 张卡片很小（~67KB），一次拉全量内存即可。
 - 登录失效时后端自动重登（复用 `CasClient` 三级兜底），前端无感。
 
-## 2.5 表单：后端下发 schema，前端原生渲染（推荐）
+## 2.5 表单：后端取表单内容 → 前端原生填写 → 后端提交（**不走链接跳转**）
 
-表单不再塞进 WebView：**后端用已有 ehall 会话把 BPM 表单定义取出来，
-归一化成字段 schema**；前端用原生控件渲染、校验、提交。好处：
+⚠️ **更正**：表单类卡片（`kind=form`）**不要**返回 launch URL，也不要让前端跳 ehall 网页。
+正确链路是：
 
-- 手机上不需要 WebView，也没有 CAS 传导链/登录页问题，Linux 同样可用；
-- 字段校验、必填、日期选择体验一致，提交结果可用原生 UI 呈现；
-- 后端掌控提交，前端拿不到 Cookie/JWT。
+```
+后端用 ehall 会话取到 BPM 表单定义
+  → 归一化成字段 schema 返回给前端
+  → 前端原生控件填写 + 校验
+  → 前端把 values 交回后端
+  → 后端用 ehall 会话提交，返回 instance_id
+```
+
+只有 `kind=link`（第三方系统/子站）才用 `affairs/{id}/launch` 跳转。
+
+### 契约
 
 ```http
 GET /api/v1/affairs/{id}/form
@@ -120,26 +128,25 @@ GET /api/v1/affairs/{id}/form
   }
 ```
 
-支持的字段类型（前端已实现）：`text / textarea / number / select / radio /
-checkbox / date`。其它控件（动态表格、级联、附件等）先标记为
-`type:"unsupported"`，前端会提示「建议网页办理」，用户可一键退回 launch URL。
+前端已支持：`text / textarea / number / select / radio / checkbox / date`。
+其它控件（动态表格、级联、附件）请后端也映射；暂时映射不了的，前端会显示
+「暂时无法提交」，**不会退回网页**。
 
 ```http
 POST /api/v1/affairs/{id}/submit
 { "values": {"name":"张三","reason":"…","type":"a","agree":true} }
 → 200 {"ok":true,"instance_id":"…","message":"申请已提交"}
-→ 200 {"ok":false,"errors":{"name":"学号不在籍"}}   # 字段级错误，前端标红
+→ 200 {"ok":false,"errors":{"name":"学号不在籍"}}
 ```
 
 后端职责：
 
-- 从 BPM（`wf_num` / `processId`）取表单定义，映射成上面的 schema；
-- 提交时按 BPM 要求组装并回传 `instance_id`；
-- 字段校验以后端为准（前端只做必填/格式的即时提示）；
-- 附件上传单独出 `POST /affairs/{id}/attachments`（前端先不做，字段标 unsupported）。
+- 从 BPM（`wf_num` / `processId`）取表单定义并映射成 schema；
+- 提交时按 BPM 要求组装、回传 `instance_id`；
+- 校验后端为准；前端只做必填/格式的即时提示；
+- 附件如需上传，单独出 `POST /affairs/{id}/attachments`（前端加文件控件）。
 
-⚠️ 在我们没有真正点过「提交」之前，前端只联调只读 schema；提交动作需要真人测试
-时再开，避免误交真实申请。
+⚠️ 联调时**不要代用户点提交**：先用测试账号或只验 schema，再让真人确认提交。
 
 ## 3. 点开卡片：传导链怎么处理
 
@@ -147,7 +154,7 @@ POST /api/v1/affairs/{id}/submit
 
 | 目标 | 入口 URL | 需要的 service |
 |---|---|---|
-| ehall 表单（无 schema 时兜底） | `/bpm/r?wf_num=…&processId=…` | 复用 ehall 会话（`Authorization` JWT） |
+| ehall 表单（**不走这里**） | — | 表单走后端 schema + submit，不跳网页 |
 | 教务 | `https://jwxt.gzus.edu.cn/sso/lyiotlogin` | `{jwxt}/sso/lyiotlogin` |
 | 第二课堂 | `https://n2ca.gzus.edu.cn/gzuslogin` | 对应子站 service |
 | 图书馆 | `https://unified-auth.chaoxing.com/…/cas/gzus/ind…` | 超星侧 service |

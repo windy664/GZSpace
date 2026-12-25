@@ -347,11 +347,16 @@ class _AffairsPageState extends State<AffairsPage> {
     );
   }
 
-  /// 表单优先走后端 schema + 原生填写；拿不到 schema 再退回网页。
+  /// 表单：后端下发字段 → 原生填写 → 后端提交。
+  /// **不走任何链接跳转**；链接类卡片才用 launch URL。
   Future<void> _launch(AffairCard card) async {
     if (_launching) return;
     final transport = widget.controller.transport;
-    if (card.kind == AffairKind.form && transport != null) {
+    if (card.kind == AffairKind.form) {
+      if (transport == null) {
+        _toast('未连接后端');
+        return;
+      }
       setState(() => _launching = true);
       try {
         final raw = await transport.call('affairs.form', {'id': card.id});
@@ -360,28 +365,38 @@ class _AffairsPageState extends State<AffairsPage> {
             : null;
         if (!mounted) return;
         setState(() => _launching = false);
-        if (schema != null && schema.fields.isNotEmpty) {
-          await Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (context) => AffairFormPage(
-                controller: widget.controller,
-                cardId: card.id,
-                schema: schema,
-                onFallback: () {
-                  Navigator.of(context).pop();
-                  _webLaunch(card);
-                },
-              ),
-            ),
-          );
+        if (schema == null || schema.fields.isEmpty) {
+          _toast('后端没有返回表单字段（affairs.form）');
           return;
         }
-      } on TransportException {
-        // 没有 affairs.form：走网页办理。
-        if (mounted) setState(() => _launching = false);
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (context) => AffairFormPage(
+              controller: widget.controller,
+              cardId: card.id,
+              schema: schema,
+            ),
+          ),
+        );
+      } on TransportException catch (error) {
+        if (!mounted) return;
+        setState(() => _launching = false);
+        _toast(
+          error.code == 'unknown_method'
+              ? '后端还没有 affairs.form：表单需要由后端取好字段再下发'
+              : '表单加载失败：${error.code}',
+        );
       }
+      return;
     }
     await _webLaunch(card);
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   /// 先向后端换一次性 launch URL（种会话），再进 target。
@@ -463,8 +478,8 @@ class _AffairsPageState extends State<AffairsPage> {
                 ),
                 child: Text(
                   isForm
-                      ? '表单会优先用后端下发的字段 schema 原生填写（无需 WebView）；'
-                            '后端未提供 schema 或字段暂不支持时，退回一次性 ST 的网页办理。'
+                      ? '表单由后端取好字段下发，前端原生填写；提交也走后端，'
+                            '不跳转网页、不暴露会话。'
                       : '第三方系统各自有 SSO 入口（jwxt / n2c / 超星…），'
                             '由后端按域名换 ST 生成 launch URL，前端只负责跳转。',
                   style: theme.textTheme.bodySmall?.copyWith(

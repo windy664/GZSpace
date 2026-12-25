@@ -162,8 +162,8 @@ void main() {
 
     await tester.tap(find.text('校园卡密码修改'));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.textContaining('schema'), findsOneWidget);
-    expect(find.textContaining('一次性 ST'), findsOneWidget);
+    expect(find.textContaining('字段'), findsWidgets);
+    expect(find.textContaining('不跳转网页'), findsOneWidget);
     await tester.tap(find.text('关闭'));
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('关闭'), findsNothing);

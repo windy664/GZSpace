@@ -14,15 +14,11 @@ class AffairFormPage extends StatefulWidget {
     required this.controller,
     required this.cardId,
     required this.schema,
-    this.onFallback,
   });
 
   final AppController controller;
   final String cardId;
   final AffairFormSchema schema;
-
-  /// 表单里有前端暂不支持的控件时，允许退回网页办理。
-  final VoidCallback? onFallback;
 
   @override
   State<AffairFormPage> createState() => _AffairFormPageState();
@@ -291,16 +287,16 @@ class _AffairFormPageState extends State<AffairFormPage> {
                     color: theme.colorScheme.secondaryContainer,
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Row(
+                  child: const Row(
                     children: [
-                      const Icon(Icons.info_outline, size: 16),
-                      const SizedBox(width: 8),
-                      const Expanded(child: Text('这张表单含前端暂不支持的控件，建议用网页办理。')),
-                      if (widget.onFallback != null)
-                        TextButton(
-                          onPressed: widget.onFallback,
-                          child: const Text('网页办理'),
+                      Icon(Icons.info_outline, size: 16),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '这张表单含前端暂不支持的控件，暂时无法提交；'
+                          '需要后端把这些控件也映射成字段。',
                         ),
+                      ),
                     ],
                   ),
                 ),
@@ -319,7 +315,9 @@ class _AffairFormPageState extends State<AffairFormPage> {
                   Expanded(
                     child: FilledButton(
                       key: const ValueKey('affair-submit'),
-                      onPressed: _submitting ? null : _submit,
+                      onPressed: _submitting || schema.hasUnsupported
+                          ? null
+                          : _submit,
                       child: Text(_submitting ? '提交中…' : schema.submitLabel),
                     ),
                   ),
