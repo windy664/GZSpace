@@ -997,19 +997,25 @@ class AppController extends ChangeNotifier {
             (turn.text.isNotEmpty || task.summary == null)) {
           continue;
         }
-        final text = task.summary?.trim().isNotEmpty == true
-            ? task.summary!.trim()
-            : turn.text;
-        // 保留流式累积的思考与工具：轮询只更新状态/正文，不能把过程抹掉。
+        // 保留流式交错的思考/正文与工具：轮询只更新状态，不能把过程抹掉。
         final next = ChatTurn(
           role: ChatRole.assistant,
-          text: text,
           at: turn.at,
           taskId: task.id,
           status: task.status,
         );
-        next.thinking = turn.thinking;
-        next.tools.addAll(turn.tools);
+        next.copyStreamFrom(turn);
+        // 没有流式正文时，用任务 summary 补一段答案。
+        final summary = task.summary?.trim() ?? '';
+        if (summary.isNotEmpty) {
+          next.text = summary;
+        }
+        // 任务已结束时，未收到 end 的工具标签也应收掉，避免一直转圈。
+        if (task.status.isTerminal) {
+          for (final tool in next.tools) {
+            if (tool.running) tool.status = 'done';
+          }
+        }
         conversation.turns[index] = next;
         conversation.updatedAt = DateTime.now().millisecondsSinceEpoch;
         changed = true;
@@ -1240,36 +1246,62 @@ class AppController extends ChangeNotifier {
             if (turn.status?.isTerminal ?? false) return;
             final text = _eventText(data['text']);
             if (text.isEmpty) return;
-            turn.text += text;
+            // 与思考交替：类型切换就新开一段，保持时间顺序。
+            turn.appendAnswer(text);
             handled = true;
           case 'run.thinking':
           case 'agent.thinking':
             final text = _eventText(data['text']);
             if (text.isEmpty) return;
-            turn.thinking += text;
+            turn.appendThinking(text);
             handled = true;
           case 'run.tool':
           case 'agent.tool':
             final name = _eventText(data['tool']);
             if (name.isEmpty) return;
-            final phase = _eventText(data['phase']).isEmpty
-                ? 'end'
-                : _eventText(data['phase']);
-            final existing = turn.tools.where((item) => item.name == name);
-            if (phase == 'start' || existing.isEmpty) {
-              turn.tools.add(
-                ToolCall(
-                  name: name,
-                  status: phase == 'start' ? 'running' : 'done',
-                  detail: _eventText(data['detail']),
-                ),
-              );
+            final phaseRaw = _eventText(data['phase']).toLowerCase();
+            // start / running → 开；其余（end/done/空）→ 关。
+            final starting = phaseRaw == 'start' || phaseRaw == 'running';
+            final detail = _eventText(data['detail']);
+            if (starting) {
+              // 同名已在跑：视为重复 start，不叠第二个转圈标签。
+              final open = turn.tools
+                  .where((item) => item.name == name && item.running)
+                  .toList();
+              if (open.isNotEmpty) {
+                if (detail.isNotEmpty) open.last.detail = detail;
+              } else {
+                turn.tools.add(
+                  ToolCall(
+                    name: name,
+                    status: 'running',
+                    detail: detail.isEmpty ? null : detail,
+                  ),
+                );
+              }
             } else {
-              existing.first
-                ..status = 'done'
-                ..detail = _eventText(data['detail']).isEmpty
-                    ? existing.first.detail
-                    : _eventText(data['detail']);
+              // 关掉最早仍在跑的同名调用；支持同工具多次起停。
+              ToolCall? open;
+              for (final item in turn.tools) {
+                if (item.name == name && item.running) {
+                  open = item;
+                  break;
+                }
+              }
+              if (open != null) {
+                open
+                  ..status = 'done'
+                  ..detail = detail.isEmpty ? open.detail : detail;
+              } else if (turn.tools.every((item) => item.name != name)) {
+                // 只有 end、没有 start（回放常见）：直接记一条完成。
+                turn.tools.add(
+                  ToolCall(
+                    name: name,
+                    status: 'done',
+                    detail: detail.isEmpty ? null : detail,
+                  ),
+                );
+              }
             }
             handled = true;
         }
@@ -1283,7 +1315,15 @@ class AppController extends ChangeNotifier {
   String _eventText(dynamic value) {
     if (value is String) return value;
     if (value is Map) {
-      for (final key in const ['text', 'name', 'content', 'summary']) {
+      for (final key in const [
+        'text',
+        'name',
+        'content',
+        'summary',
+        'value',
+        'phase',
+        'tool',
+      ]) {
         final inner = value[key];
         if (inner is String && inner.isNotEmpty) return inner;
       }

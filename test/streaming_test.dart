@@ -47,40 +47,54 @@ void main() {
     );
     controller.selectConversation('c1');
 
-    // 模拟后端将来会发的流式事件
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ChatView(controller: controller)),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // 先思考：当前段展开。
     controller.applyRunEvent(
       const TransportEvent(
         type: 'run.thinking',
         data: {'task_id': 42, 'text': '先看看课表，再查截止时间。'},
       ),
     );
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.textContaining('正在思考'), findsOneWidget);
+    expect(find.textContaining('先看看课表'), findsOneWidget);
+
     controller.applyRunEvent(
       const TransportEvent(
         type: 'run.tool',
         data: {'task_id': 42, 'tool': 'jwxt.classes', 'phase': 'start'},
       ),
     );
+    // 再吐正文：思考段自动折叠，正文出现。
     controller.applyRunEvent(
       const TransportEvent(
         type: 'run.delta',
         data: {'task_id': 42, 'text': '今天有 3 件事'},
       ),
     );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ChatView(controller: controller)),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 250));
 
     expect(find.text('今天有 3 件事'), findsOneWidget);
     expect(find.text('jwxt.classes'), findsOneWidget);
     expect(find.textContaining('思考过程'), findsOneWidget);
+    expect(find.textContaining('先看看课表'), findsNothing);
 
-    // 展开思考
-    await tester.tap(find.textContaining('思考过程'));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.textContaining('先看看课表'), findsOneWidget);
+    // 再思考一段：新开一块并展开，旧的保持折叠。
+    controller.applyRunEvent(
+      const TransportEvent(
+        type: 'run.thinking',
+        data: {'task_id': 42, 'text': '补充截止时间。'},
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.textContaining('正在思考'), findsOneWidget);
+    expect(find.textContaining('补充截止时间'), findsOneWidget);
+    expect(find.textContaining('先看看课表'), findsNothing);
   });
 }

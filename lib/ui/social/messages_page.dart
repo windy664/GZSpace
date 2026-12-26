@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_controller.dart';
+import '../../core/avatar_proxy.dart';
 import '../../core/messages_disk_cache.dart';
 import '../../core/messages_models.dart';
 import '../../core/transport.dart';
@@ -816,24 +818,44 @@ class _MessagesPageState extends State<MessagesPage> {
         'message_id': message.id,
       });
       if (!mounted) return;
-      final key = _key(conversation);
-      final next = _messages.where((item) => item.id != message.id).toList();
-      _historyCache[key] = next;
-      _localStates.remove(message.id);
-      if (next.isNotEmpty) {
-        _previews[key] = next.last.displayText;
-        _previewAts[key] = next.last.at;
-      } else {
-        _previews.remove(key);
-        _previewAts.remove(key);
+      // 以服务端为准：成功后重新拉历史，确认到底变成「已撤回」还是被漫游删掉。
+      await _loadInitialHistory(conversation);
+      if (!mounted) return;
+      final stillThere = _messages.any((item) => item.id == message.id);
+      if (!stillThere) {
+        // 上游直接把这条删了：本地补一条「已撤回」提示（只在后端 200 之后）。
+        final key = _key(conversation);
+        final recalled = MsgMessage(
+          platform: message.platform,
+          id: message.id,
+          conversationId: message.conversationId,
+          senderId: message.senderId,
+          senderName: message.senderName,
+          timestampMs: message.timestampMs,
+          text: '',
+          kind: 'recalled',
+        );
+        final next = [for (final item in _messages) item, recalled]
+          ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
+        _historyCache[key] = next;
+        _localStates.remove(message.id);
+        setState(() => _messages = next);
       }
-      setState(() {
-        _messages = next;
-        _sortConversations();
-      });
+      _showSnack('已撤回');
     } on TransportException catch (error) {
       if (!mounted) return;
-      _showSnack(_describe(error));
+      if (error.code == 'network') {
+        // 超时可能后端已经撤了：刷新一次再判断，别直接报失败。
+        _showSnack('撤回请求超时，正在刷新确认…');
+        await _loadInitialHistory(conversation);
+        if (!mounted) return;
+        final stillThere = _messages.any(
+          (item) => item.id == message.id && !item.isRecalled,
+        );
+        if (!stillThere) _showSnack('已撤回');
+      } else {
+        _showSnack(_describe(error));
+      }
     }
   }
 
@@ -993,6 +1015,8 @@ class _MessagesPageState extends State<MessagesPage> {
                   leading: _PersonAvatar(
                     name: member.name,
                     url: member.avatar,
+                    baseUrl: widget.controller.baseUrl,
+                    token: widget.controller.token,
                     size: 36,
                   ),
                   title: Text(member.name),
@@ -1030,12 +1054,15 @@ class _MessagesPageState extends State<MessagesPage> {
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= 880;
           final list = _ConversationPane(
-            width: 300,
+            // 窄屏只显示列表（点进会话才全屏聊天），横向铺满。
+            width: wide ? 300 : constraints.maxWidth,
             conversations: _conversations,
             selected: _current,
             previews: _previews,
             previewAts: _previewAts,
             conversationKey: _key,
+            baseUrl: widget.controller.baseUrl,
+            token: widget.controller.token,
             loading: _loadingPlatforms || _loadingConversations,
             error: _error,
             onSelect: (conversation) {
@@ -1058,6 +1085,8 @@ class _MessagesPageState extends State<MessagesPage> {
                 ? false
                 : (_hasMoreCache[currentKey] ?? false),
             sending: _sending,
+            baseUrl: widget.controller.baseUrl,
+            token: widget.controller.token,
             input: _input,
             scroll: _scroll,
             isMine: _isMine,
@@ -1106,6 +1135,8 @@ class _MessagesPageState extends State<MessagesPage> {
                         leading: _PersonAvatar(
                           name: member.name,
                           url: member.avatar,
+                          baseUrl: widget.controller.baseUrl,
+                          token: widget.controller.token,
                           size: 36,
                         ),
                         title: Text(member.name),
@@ -1139,6 +1170,8 @@ class _ConversationPane extends StatelessWidget {
     required this.previews,
     required this.previewAts,
     required this.conversationKey,
+    required this.baseUrl,
+    required this.token,
     required this.loading,
     required this.error,
     required this.onSelect,
@@ -1152,6 +1185,8 @@ class _ConversationPane extends StatelessWidget {
   final Map<String, String> previews;
   final Map<String, DateTime> previewAts;
   final String Function(MessageConversation) conversationKey;
+  final String baseUrl;
+  final String token;
   final bool loading;
   final String? error;
   final ValueChanged<MessageConversation> onSelect;
@@ -1234,6 +1269,8 @@ class _ConversationPane extends StatelessWidget {
                         // 选中会话不展示 last 预览，避免与气泡正文重复（测试按 findsOneWidget）。
                         preview: selectedHere ? '' : (previews[key] ?? ''),
                         previewAt: selectedHere ? null : previewAts[key],
+                        baseUrl: baseUrl,
+                        token: token,
                         onTap: () => onSelect(conversation),
                       );
                     },
@@ -1251,6 +1288,8 @@ class _ConversationRow extends StatefulWidget {
     required this.selected,
     required this.preview,
     required this.previewAt,
+    required this.baseUrl,
+    required this.token,
     required this.onTap,
   });
 
@@ -1258,6 +1297,8 @@ class _ConversationRow extends StatefulWidget {
   final bool selected;
   final String preview;
   final DateTime? previewAt;
+  final String baseUrl;
+  final String token;
   final VoidCallback onTap;
 
   @override
@@ -1303,6 +1344,8 @@ class _ConversationRowState extends State<_ConversationRow> {
               _PersonAvatar(
                 name: conversation.name,
                 url: conversation.avatar,
+                baseUrl: widget.baseUrl,
+                token: widget.token,
                 group: conversation.isGroup,
                 size: 38,
               ),
@@ -1376,6 +1419,8 @@ class _ThreadPane extends StatefulWidget {
     required this.loadingOlder,
     required this.hasMoreOlder,
     required this.sending,
+    required this.baseUrl,
+    required this.token,
     required this.input,
     required this.scroll,
     required this.isMine,
@@ -1397,6 +1442,8 @@ class _ThreadPane extends StatefulWidget {
   final bool loadingOlder;
   final bool hasMoreOlder;
   final bool sending;
+  final String baseUrl;
+  final String token;
   final TextEditingController input;
   final ScrollController scroll;
   final bool Function(MsgMessage) isMine;
@@ -1545,6 +1592,8 @@ class _ThreadPaneState extends State<_ThreadPane> {
                 _PersonAvatar(
                   name: conversation.name,
                   url: conversation.avatar,
+                  baseUrl: widget.baseUrl,
+                  token: widget.token,
                   group: conversation.isGroup,
                   size: 34,
                 ),
@@ -1659,9 +1708,23 @@ class _ThreadPaneState extends State<_ThreadPane> {
                           final showDate =
                               previous == null ||
                               !_sameDay(previous.at, message.at);
+                          if (message.isNotice) {
+                            return Column(
+                              key: ValueKey(message.id),
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (showDate) _DateSeparator(at: message.at),
+                                _NoticeLine(
+                                  key: ValueKey('notice-${message.id}'),
+                                  text: message.noticeText,
+                                ),
+                              ],
+                            );
+                          }
                           final mine = widget.isMine(message);
                           final sameSender =
                               previous != null &&
+                              !previous.isNotice &&
                               previous.senderId == message.senderId &&
                               message.timestampMs - previous.timestampMs <
                                   120000;
@@ -1670,6 +1733,7 @@ class _ThreadPaneState extends State<_ThreadPane> {
                               : names[message.senderId] ?? '';
                           final showTail =
                               previous == null ||
+                              previous.isNotice ||
                               widget.isMine(previous) != mine;
                           // TG：连续同发送者只在第一条旁、贴气泡左上角显示头像。
                           final showAvatar =
@@ -1692,6 +1756,8 @@ class _ThreadPaneState extends State<_ThreadPane> {
                                     conversation.isGroup &&
                                     !sameSender,
                                 showTail: showTail,
+                                baseUrl: widget.baseUrl,
+                                token: widget.token,
                                 state: widget.stateOf(message),
                                 reaction: _reactions[message.id],
                                 canRecall: caps.recall && mine,
@@ -1913,6 +1979,8 @@ class _Bubble extends StatelessWidget {
     required this.reserveAvatarSlot,
     required this.showSender,
     required this.showTail,
+    required this.baseUrl,
+    required this.token,
     required this.state,
     required this.reaction,
     required this.canRecall,
@@ -1932,6 +2000,8 @@ class _Bubble extends StatelessWidget {
   final bool reserveAvatarSlot;
   final bool showSender;
   final bool showTail;
+  final String baseUrl;
+  final String token;
   final _MessageState state;
   final String? reaction;
   final bool canRecall;
@@ -1947,66 +2017,91 @@ class _Bubble extends StatelessWidget {
 
     // IntrinsicWidth：气泡随文字收缩，避免短消息后面一大片空白。
     final bubble = IntrinsicWidth(
-      child: GestureDetector(
-        onDoubleTap: () => onAction('react'),
-        onLongPressStart: (details) => _menu(context, details.globalPosition),
-        onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 480, minWidth: 52),
-          padding: const EdgeInsets.fromLTRB(14, 9, 12, 7),
-          decoration: BoxDecoration(
-            color: mine
-                ? theme.colorScheme.primaryContainer
-                : theme.colorScheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.only(
-              topLeft: radius,
-              topRight: radius,
-              bottomLeft: mine || !showTail ? radius : tail,
-              bottomRight: mine && showTail ? tail : radius,
+      // Listener 不进手势竞技场，右键菜单与划选可并存。
+      child: Listener(
+        onPointerDown: (event) {
+          if (event.buttons & kSecondaryMouseButton != 0) {
+            _menu(context, event.position);
+          }
+        },
+        child: GestureDetector(
+          onDoubleTap: () => onAction('react'),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 480, minWidth: 52),
+            padding: const EdgeInsets.fromLTRB(14, 9, 12, 7),
+            decoration: BoxDecoration(
+              color: mine
+                  ? theme.colorScheme.primaryContainer
+                  : theme.colorScheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.only(
+                topLeft: radius,
+                topRight: radius,
+                bottomLeft: mine || !showTail ? radius : tail,
+                bottomRight: mine && showTail ? tail : radius,
+              ),
             ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (showSender && sender.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: Text(
-                    sender,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.w600,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (showSender && sender.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(
+                      sender,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-              Text(
-                message.displayText,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: mine
-                      ? theme.colorScheme.onPrimaryContainer
-                      : theme.colorScheme.onSurface,
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Text(
-                    _time(message.at),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: mine
-                          ? theme.colorScheme.onPrimaryContainer.withValues(
-                              alpha: 0.6,
-                            )
-                          : theme.colorScheme.outline,
+                // 媒体优先：图片直接显示；音视频/文件显示图标 + 文件名。
+                if (message.media != null &&
+                    message.kind != 'text' &&
+                    message.kind != 'other')
+                  _MediaContent(
+                    message: message,
+                    baseUrl: baseUrl,
+                    token: token,
+                  )
+                else
+                  // SelectionArea + Text：可划选，又保住 IntrinsicWidth 短气泡收缩。
+                  SelectionArea(
+                    // 关掉系统划选菜单，右键走上面的 Listener → 应用菜单。
+                    contextMenuBuilder: (context, state) =>
+                        const SizedBox.shrink(),
+                    child: Text(
+                      message.displayText,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: mine
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.onSurface,
+                        height: 1.45,
+                      ),
                     ),
                   ),
-                  if (mine) ...[const SizedBox(width: 4), _Ticks(state: state)],
-                ],
-              ),
-            ],
+                const SizedBox(height: 2),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text(
+                      _time(message.at),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: mine
+                            ? theme.colorScheme.onPrimaryContainer.withValues(
+                                alpha: 0.6,
+                              )
+                            : theme.colorScheme.outline,
+                      ),
+                    ),
+                    if (mine) ...[
+                      const SizedBox(width: 4),
+                      _Ticks(state: state),
+                    ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -2051,6 +2146,8 @@ class _Bubble extends StatelessWidget {
                         child: _PersonAvatar(
                           name: sender.isNotEmpty ? sender : '?',
                           url: avatarUrl,
+                          baseUrl: baseUrl,
+                          token: token,
                           size: avatarSize,
                         ),
                       )
@@ -2129,6 +2226,133 @@ class _Ticks extends StatelessWidget {
       state == _MessageState.sent ? Icons.check : Icons.done_all,
       size: 13,
       color: color,
+    );
+  }
+}
+
+/// 系统提示 / 撤回：居中灰条，不走气泡。
+/// 附件内容：图片走带鉴权的媒体接口，其它类型先显示文件名/占位。
+class _MediaContent extends StatelessWidget {
+  const _MediaContent({
+    required this.message,
+    required this.baseUrl,
+    required this.token,
+  });
+
+  final MsgMessage message;
+  final String baseUrl;
+  final String token;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final media = message.media!;
+    if (message.kind == 'image') {
+      // id 里可能有 `@TGS#...`，media.url() 已做 URL 编码。
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.network(
+          media.url(baseUrl),
+          headers: {if (token.isNotEmpty) 'Authorization': 'Bearer $token'},
+          width: 280,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => Container(
+            width: 200,
+            height: 120,
+            color: theme.colorScheme.surfaceContainerHighest,
+            alignment: Alignment.center,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.broken_image_outlined,
+                  size: 22,
+                  color: theme.colorScheme.outline,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '图片加载失败',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    final icon = switch (message.kind) {
+      'audio' => Icons.audiotrack,
+      'video' => Icons.videocam_outlined,
+      _ => Icons.insert_drive_file_outlined,
+    };
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 20, color: theme.colorScheme.primary),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                media.name.isEmpty ? message.displayText : media.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall,
+              ),
+              if (media.size > 0)
+                Text(
+                  _size(media.size),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  static String _size(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+}
+
+class _NoticeLine extends StatelessWidget {
+  const _NoticeLine({super.key, required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // 与「今天 / 日期」分隔条同一套胶囊样式，不抢聊天气泡的视觉。
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 24),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              height: 1.35,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -2436,16 +2660,22 @@ class _SendButtonState extends State<_SendButton> {
 }
 
 /// 头像：有 URL 用网络图；失败/缺失时群用图标、个人用首字母。
+///
+/// 学习通图床走 Ru41 `/api/v1/messages/avatar` 代理（带 Bearer）。
 class _PersonAvatar extends StatelessWidget {
   const _PersonAvatar({
     required this.name,
     this.url,
+    this.baseUrl = '',
+    this.token = '',
     this.group = false,
     this.size = 38,
   });
 
   final String name;
   final String? url;
+  final String baseUrl;
+  final String token;
   final bool group;
   final double size;
 
@@ -2467,8 +2697,8 @@ class _PersonAvatar extends StatelessWidget {
             _initial,
             style: theme.textTheme.titleSmall?.copyWith(color: fg),
           );
-    final trimmed = url?.trim() ?? '';
-    if (trimmed.isEmpty) {
+    final resolved = resolveMessageAvatar(url, baseUrl: baseUrl, token: token);
+    if (resolved.url.isEmpty) {
       return Container(
         width: size,
         height: size,
@@ -2480,7 +2710,8 @@ class _PersonAvatar extends StatelessWidget {
     final px = (size * 2).round().clamp(32, 128);
     return ClipOval(
       child: Image.network(
-        trimmed,
+        resolved.url,
+        headers: resolved.headers,
         width: size,
         height: size,
         fit: BoxFit.cover,

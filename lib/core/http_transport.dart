@@ -164,7 +164,7 @@ class HttpTransport implements Ru41Transport {
         'POST',
         _uri(_conversationPath(p, '/messages')),
         body: {if (p['text'] != null) 'text': p['text']},
-        timeout: const Duration(seconds: 30),
+        timeout: const Duration(seconds: 60),
       ),
       'messages.recall' => _send(
         'POST',
@@ -174,7 +174,7 @@ class HttpTransport implements Ru41Transport {
             '/messages/${Uri.encodeComponent('${p['message_id']}')}/recall',
           ),
         ),
-        timeout: const Duration(seconds: 30),
+        timeout: const Duration(seconds: 60),
       ),
       'messages.rename' => _send(
         'POST',

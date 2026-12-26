@@ -200,8 +200,12 @@ class _Messages implements Ru41Transport {
   Future<void> dispose() async {}
 }
 
-Future<_Messages> _pump(WidgetTester tester, {String? profileName}) async {
-  tester.view.physicalSize = const Size(1300, 900);
+Future<_Messages> _pump(
+  WidgetTester tester, {
+  String? profileName,
+  Size size = const Size(1300, 900),
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final transport = _Messages();
@@ -231,6 +235,24 @@ void main() {
     expect(find.byTooltip('新建群聊'), findsOneWidget);
     expect(find.text('测试群'), findsWidgets);
     expect(find.text('智慧树群'), findsWidgets);
+  });
+
+  testWidgets('窄屏会话列表铺满宽度，点进会话后可返回', (tester) async {
+    await _pump(tester, size: const Size(720, 780));
+    expect(tester.getSize(find.byType(MessagesPage)).width, 720);
+    expect(find.text('测试群'), findsWidgets);
+    // 列表态不应同时看到聊天输入框。
+    expect(find.byType(TextField), findsNothing);
+
+    await tester.tap(find.text('测试群').first);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('第一条'), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('测试群'), findsWidgets);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('智慧树会话失败时学习通列表仍可用', (tester) async {

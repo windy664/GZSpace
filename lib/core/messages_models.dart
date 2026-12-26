@@ -170,6 +170,31 @@ class MessageMember {
   };
 }
 
+class MessageMedia {
+  const MessageMedia({
+    required this.id,
+    required this.name,
+    this.size = 0,
+    this.mime = '',
+  });
+
+  final String id;
+  final String name;
+  final int size;
+  final String mime;
+
+  /// 字节地址（id 必须编码：`@TGS#...` 的 `#` 会被当 fragment）。
+  String url(String baseUrl) =>
+      '$baseUrl/api/v1/messages/media/${Uri.encodeComponent(id)}';
+
+  factory MessageMedia.fromJson(Map<String, dynamic> json) => MessageMedia(
+    id: '${json['id'] ?? ''}',
+    name: '${json['name'] ?? ''}',
+    size: (json['size'] as num?)?.toInt() ?? 0,
+    mime: '${json['mime'] ?? ''}',
+  );
+}
+
 class MsgMessage {
   const MsgMessage({
     required this.platform,
@@ -180,6 +205,7 @@ class MsgMessage {
     required this.text,
     this.senderName = '',
     this.kind = 'text',
+    this.media,
   });
 
   final String platform;
@@ -192,19 +218,74 @@ class MsgMessage {
   final int timestampMs;
   final String text;
 
-  /// text | image | file | audio | video | other
+  /// text | image | file | audio | video | system | recalled | other
   final String kind;
+
+  /// 附件元信息（只有不透明 id，字节走 /messages/media/{id}）。
+  final MessageMedia? media;
 
   DateTime get at => DateTime.fromMillisecondsSinceEpoch(timestampMs);
 
-  String get displayText => switch (kind) {
-    'text' => text,
-    'image' => text.isEmpty ? '[图片]' : '[图片] $text',
-    'file' => text.isEmpty ? '[文件]' : '[文件] $text',
-    'audio' => text.isEmpty ? '[语音]' : '[语音] $text',
-    'video' => text.isEmpty ? '[视频]' : '[视频] $text',
-    _ => text.isEmpty ? '[非文本消息]' : text,
-  };
+  bool get isSystem => kind == 'system';
+  bool get isRecalled => kind == 'recalled';
+
+  /// 后端把「加入群聊 / 撤回了一条消息」这类提示也发成 kind=text，
+  /// 只能按文案识别；它们要居中显示，不能画成聊天气泡。
+  static final _noticePatterns = <RegExp>[
+    RegExp(r'撤回了一条消息'),
+    RegExp(r'加入了?群聊'),
+    RegExp(r'加入了?群'),
+    RegExp(r'退出了?群聊'),
+    RegExp(r'被?移出了?群聊'),
+    RegExp(r'解散了?群聊'),
+    RegExp(r'创建了?群聊'),
+    RegExp(r'成为(了)?群主'),
+    RegExp(r'转让群主'),
+    RegExp(r'修改群名为'),
+    RegExp(r'拍了拍'),
+    RegExp(r'^\[.*(消息|群聊|通知).*\]$'),
+  ];
+
+  bool get isSystemText =>
+      kind == 'text' && _noticePatterns.any((p) => p.hasMatch(text));
+
+  /// 居中灰条（系统提示 / 撤回），不是左右气泡。
+  bool get isNotice => isSystem || isRecalled || isSystemText;
+
+  /// 系统提示的完整文案：去掉方括号，并补上「谁」。
+  ///
+  /// 后端给的是 `[撤回了一条消息]` / `加入群聊` 这类没有主语的片段，
+  /// sender_name 才是当事人。前端负责拼成「蔡承峰 撤回了一条消息」。
+  String get noticeText {
+    final name = senderName.trim();
+    var body = text.trim().replaceAll(RegExp(r'^\[+|\]+$'), '').trim();
+    if (kind == 'recalled') {
+      return name.isEmpty ? '一条消息被撤回' : '$name 撤回了一条消息';
+    }
+    if (body.isEmpty) body = '系统消息';
+    if (name.isEmpty) return body;
+    body = body
+        .replaceAll(RegExp(r'^加入群聊$'), '加入了群聊')
+        .replaceAll(RegExp(r'^退出群聊$'), '退出了群聊')
+        .replaceAll(RegExp(r'^移出群聊$'), '被移出了群聊');
+    if (body.contains(name)) return body;
+    return '$name $body';
+  }
+
+  String get displayText {
+    if (isNotice) return noticeText;
+    return switch (kind) {
+      'text' => text,
+      'image' => text.isEmpty ? '[图片]' : '[图片] $text',
+      'file' => text.isEmpty ? '[文件]' : '[文件] $text',
+      'audio' => text.isEmpty ? '[语音]' : '[语音] $text',
+      'video' => text.isEmpty ? '[视频]' : '[视频] $text',
+      'system' => text.isEmpty ? '系统消息' : text,
+      'recalled' =>
+        senderName.trim().isEmpty ? '一条消息被撤回' : '$senderName 撤回了一条消息',
+      _ => text.isEmpty ? '[非文本消息]' : text,
+    };
+  }
 
   factory MsgMessage.fromJson(Map<String, dynamic> json) => MsgMessage(
     platform: '${json['platform'] ?? ''}',
@@ -215,6 +296,9 @@ class MsgMessage {
     timestampMs: (json['timestamp'] as num?)?.toInt() ?? 0,
     text: '${json['text'] ?? ''}',
     kind: '${json['kind'] ?? 'text'}',
+    media: json['media'] is Map<String, dynamic>
+        ? MessageMedia.fromJson(json['media'] as Map<String, dynamic>)
+        : null,
   );
 
   Map<String, dynamic> toJson() => {
@@ -226,6 +310,13 @@ class MsgMessage {
     'timestamp': timestampMs,
     'text': text,
     'kind': kind,
+    if (media != null)
+      'media': {
+        'id': media!.id,
+        'name': media!.name,
+        'size': media!.size,
+        'mime': media!.mime,
+      },
   };
 }
 

@@ -33,6 +33,18 @@ class ToolCall {
   bool get running => status == 'running' || status == 'start';
 }
 
+/// 助手回合里的一段：思考或正文。按事件到达顺序交错，不合成一大块。
+enum TurnPartKind { thinking, answer }
+
+class TurnPart {
+  TurnPart({required this.kind, this.text = ''});
+
+  final TurnPartKind kind;
+  String text;
+
+  TurnPart clone() => TurnPart(kind: kind, text: text);
+}
+
 /// 一个会话（Codex 的 thread）。
 ///
 /// 标题取第一条用户消息的前 28 个字；空会话显示「新对话」。
@@ -82,16 +94,17 @@ class Conversation {
 class ChatTurn {
   ChatTurn({
     required this.role,
-    required this.text,
+    String text = '',
     required this.at,
     this.taskId,
     this.status,
-  });
+  }) {
+    if (text.isNotEmpty) {
+      parts.add(TurnPart(kind: TurnPartKind.answer, text: text));
+    }
+  }
 
   final ChatRole role;
-
-  /// 用户发出的原文，或助手的最终答复（任务 summary）。
-  String text;
 
   /// Unix 毫秒（本地会话用，不需要后端时钟）。
   final int at;
@@ -102,11 +115,76 @@ class ChatTurn {
   /// 任务状态（仅助手回合有意义）。
   TaskStatus? status;
 
-  /// 流式思考片段（run.thinking 事件累积）。
-  String thinking = '';
+  /// 有序片段：思考 → 正文 → 思考 → 正文 …
+  final List<TurnPart> parts = [];
 
   /// 工具调用（run.tool 事件）。
   final List<ToolCall> tools = [];
+
+  /// 所有正文片段拼接（复制、摘要、用户消息）。
+  String get text => parts
+      .where((part) => part.kind == TurnPartKind.answer)
+      .map((part) => part.text)
+      .join();
+
+  set text(String value) {
+    // 轮询用 summary 填空：已有流式正文则不动；否则在末尾补一段。
+    final hasAnswer = parts.any(
+      (part) => part.kind == TurnPartKind.answer && part.text.isNotEmpty,
+    );
+    if (hasAnswer) return;
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return;
+    parts.add(TurnPart(kind: TurnPartKind.answer, text: trimmed));
+  }
+
+  /// 所有思考片段拼接（兼容旧逻辑 / 空判断）。
+  String get thinking => parts
+      .where((part) => part.kind == TurnPartKind.thinking)
+      .map((part) => part.text)
+      .join();
+
+  set thinking(String value) {
+    // 仅用于同步拷贝的兜底；正常路径走 appendThinking。
+    if (value.isEmpty) return;
+    if (thinking.isNotEmpty) return;
+    parts.add(TurnPart(kind: TurnPartKind.thinking, text: value));
+  }
+
+  void appendThinking(String chunk) {
+    if (chunk.isEmpty) return;
+    if (parts.isNotEmpty && parts.last.kind == TurnPartKind.thinking) {
+      parts.last.text += chunk;
+    } else {
+      parts.add(TurnPart(kind: TurnPartKind.thinking, text: chunk));
+    }
+  }
+
+  void appendAnswer(String chunk) {
+    if (chunk.isEmpty) return;
+    if (parts.isNotEmpty && parts.last.kind == TurnPartKind.answer) {
+      parts.last.text += chunk;
+    } else {
+      parts.add(TurnPart(kind: TurnPartKind.answer, text: chunk));
+    }
+  }
+
+  void copyStreamFrom(ChatTurn other) {
+    parts
+      ..clear()
+      ..addAll(other.parts.map((part) => part.clone()));
+    tools
+      ..clear()
+      ..addAll(
+        other.tools.map(
+          (tool) => ToolCall(
+            name: tool.name,
+            status: tool.status,
+            detail: tool.detail,
+          ),
+        ),
+      );
+  }
 
   bool get running =>
       role == ChatRole.assistant && status != null && !status!.isTerminal;

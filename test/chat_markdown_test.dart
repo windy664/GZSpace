@@ -61,7 +61,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.byType(GptMarkdown), findsOneWidget);
+    // 助手 Markdown 外包 SelectionArea，才能划选复制。
+    expect(
+      find.ancestor(
+        of: find.byType(GptMarkdown),
+        matching: find.byType(SelectionArea),
+      ),
+      findsOneWidget,
+    );
     // 用户消息不经过 Markdown 渲染。
     expect(find.text('今天做什么'), findsAtLeastNWidgets(1));
+    expect(find.byType(SelectableText), findsWidgets);
   });
 }

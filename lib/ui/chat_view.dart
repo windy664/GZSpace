@@ -79,49 +79,56 @@ class _ChatViewState extends State<ChatView> {
     final controller = widget.controller;
     final theme = Theme.of(context);
 
-    return Scaffold(
-      backgroundColor: theme.colorScheme.surface,
-      body: Column(
-        children: [
-          _Header(controller: controller),
-          if (controller.lastError != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(32, 0, 32, 8),
-              child: _ErrorLine(
-                message: controller.lastError!,
-                onRetry: controller.refreshAll,
-              ),
-            ),
-          Expanded(
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: controller.chat.isEmpty
-                      ? _Empty(controller: controller)
-                      : _Turns(
-                          turns: controller.chat,
-                          scroll: _scroll,
-                          onRetry: (taskId) => controller.retryTask(taskId),
-                          approvals: controller.interactions
-                              .where((item) => item.pending && !item.expired)
-                              .toList(),
-                          onReply: controller.reply,
-                          onEdit: (text) =>
-                              _composerKey.currentState?.setDraft(text),
-                        ),
-                ),
-                if (!_atBottom && controller.chat.isNotEmpty)
-                  Positioned(
-                    right: 40,
-                    bottom: 12,
-                    child: _ScrollToBottom(onTap: _jumpToBottom),
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        return Scaffold(
+          backgroundColor: theme.colorScheme.surface,
+          body: Column(
+            children: [
+              _Header(controller: controller),
+              if (controller.lastError != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(32, 0, 32, 8),
+                  child: _ErrorLine(
+                    message: controller.lastError!,
+                    onRetry: controller.refreshAll,
                   ),
-              ],
-            ),
+                ),
+              Expanded(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: controller.chat.isEmpty
+                          ? _Empty(controller: controller)
+                          : _Turns(
+                              turns: controller.chat,
+                              scroll: _scroll,
+                              onRetry: (taskId) => controller.retryTask(taskId),
+                              approvals: controller.interactions
+                                  .where(
+                                    (item) => item.pending && !item.expired,
+                                  )
+                                  .toList(),
+                              onReply: controller.reply,
+                              onEdit: (text) =>
+                                  _composerKey.currentState?.setDraft(text),
+                            ),
+                    ),
+                    if (!_atBottom && controller.chat.isNotEmpty)
+                      Positioned(
+                        right: 40,
+                        bottom: 12,
+                        child: _ScrollToBottom(onTap: _jumpToBottom),
+                      ),
+                  ],
+                ),
+              ),
+              _Composer(key: _composerKey, controller: controller),
+            ],
           ),
-          _Composer(key: _composerKey, controller: controller),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -567,22 +574,37 @@ class _TurnViewState extends State<_TurnView> {
           children: [
             if (turn.running) _Running(turn: turn),
             if (turn.tools.isNotEmpty) _ToolChips(tools: turn.tools),
-            if (turn.thinking.isNotEmpty) _ThinkingBlock(text: turn.thinking),
-            if (turn.text.isNotEmpty)
-              GptMarkdown(
-                turn.text,
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  fontSize: 16,
-                  height: 1.5,
+            // 按事件顺序交错：思考 → 正文 → 思考 → 正文 …
+            for (var i = 0; i < turn.parts.length; i++)
+              if (turn.parts[i].kind == TurnPartKind.thinking &&
+                  turn.parts[i].text.isNotEmpty)
+                _ThinkingBlock(
+                  text: turn.parts[i].text,
+                  active: turn.running && i == turn.parts.length - 1,
+                )
+              else if (turn.parts[i].kind == TurnPartKind.answer &&
+                  turn.parts[i].text.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SelectionArea(
+                    child: GptMarkdown(
+                      turn.parts[i].text,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontSize: 16,
+                        height: 1.5,
+                      ),
+                      followLinkColor: true,
+                      onCodeCopy: (code) {
+                        Clipboard.setData(ClipboardData(text: code));
+                        ScaffoldMessenger.of(context)
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            const SnackBar(content: Text('代码已复制')),
+                          );
+                      },
+                    ),
+                  ),
                 ),
-                followLinkColor: true,
-                onCodeCopy: (code) {
-                  Clipboard.setData(ClipboardData(text: code));
-                  ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(const SnackBar(content: Text('代码已复制')));
-                },
-              ),
             _MetaRow(turn: turn, showActions: _hover, onRetry: widget.onRetry),
           ],
         ),
@@ -869,9 +891,16 @@ class _ComposerState extends State<_Composer> {
     final theme = Theme.of(context);
     final modelLabel = widget.controller.activeModelLabel;
     final running = widget.controller.chat.any((turn) => turn.running);
+    // 竖屏/窄屏：收紧左右边距，工具条芯片可收缩，避免撑出输入卡。
+    final narrow = MediaQuery.sizeOf(context).width < 880;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(32, 4, 32, 22),
+      padding: EdgeInsets.fromLTRB(
+        narrow ? 12 : 32,
+        4,
+        narrow ? 12 : 32,
+        narrow ? 10 : 22,
+      ),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 672),
@@ -905,13 +934,16 @@ class _ComposerState extends State<_Composer> {
                         color: theme.colorScheme.outline,
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        widget.controller.activeWorkspaceName,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                      Expanded(
+                        child: Text(
+                          widget.controller.activeWorkspaceName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
-                      const Spacer(),
                     ],
                   ),
                 ),
@@ -919,7 +951,12 @@ class _ComposerState extends State<_Composer> {
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 160),
                   margin: const EdgeInsets.all(6),
-                  padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+                  padding: EdgeInsets.fromLTRB(
+                    narrow ? 12 : 16,
+                    14,
+                    narrow ? 10 : 12,
+                    10,
+                  ),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.surface,
                     borderRadius: BorderRadius.circular(18),
@@ -968,14 +1005,36 @@ class _ComposerState extends State<_Composer> {
                             onTap: () {},
                           ),
                           const SizedBox(width: 4),
-                          _AccessModeChip(controller: widget.controller),
-                          const Spacer(),
+                          Flexible(
+                            fit: FlexFit.loose,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: _AccessModeChip(
+                                controller: widget.controller,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
                           if (widget.controller.backends.isNotEmpty)
-                            _BackendChip(controller: widget.controller)
+                            Flexible(
+                              fit: FlexFit.loose,
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: _BackendChip(
+                                  controller: widget.controller,
+                                ),
+                              ),
+                            )
                           else if (modelLabel != null && modelLabel.isNotEmpty)
-                            _Chip(
-                              icon: Icons.smart_toy_outlined,
-                              label: modelLabel,
+                            Flexible(
+                              fit: FlexFit.loose,
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: _Chip(
+                                  icon: Icons.smart_toy_outlined,
+                                  label: modelLabel,
+                                ),
+                              ),
                             ),
                           const SizedBox(width: 8),
                           if (running)
@@ -1005,6 +1064,7 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final narrow = MediaQuery.sizeOf(context).width < 880;
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 5, 6, 5),
       decoration: BoxDecoration(
@@ -1016,10 +1076,15 @@ class _Chip extends StatelessWidget {
         children: [
           Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: narrow ? 88 : 180),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
           Icon(
@@ -1461,18 +1526,32 @@ class _ToolChips extends StatelessWidget {
   }
 }
 
-/// 思考过程：默认收起，点开看全文（正文区保持干净）。
+/// 思考过程：运行中默认展开，结束后自动折叠；仍可手动点开。
 class _ThinkingBlock extends StatefulWidget {
-  const _ThinkingBlock({required this.text});
+  const _ThinkingBlock({required this.text, required this.active});
 
   final String text;
+
+  /// 对应助手回合仍在跑：展开；转为 false 时自动收起。
+  final bool active;
 
   @override
   State<_ThinkingBlock> createState() => _ThinkingBlockState();
 }
 
 class _ThinkingBlockState extends State<_ThinkingBlock> {
-  bool _open = false;
+  late bool _open = widget.active;
+
+  @override
+  void didUpdateWidget(covariant _ThinkingBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active && !widget.active) {
+      // 思考/任务结束：自动折叠。
+      if (_open) setState(() => _open = false);
+    } else if (!oldWidget.active && widget.active) {
+      if (!_open) setState(() => _open = true);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1497,7 +1576,9 @@ class _ThinkingBlockState extends State<_ThinkingBlock> {
                   ),
                   const SizedBox(width: 2),
                   Text(
-                    '思考过程 · ${widget.text.length} 字',
+                    widget.active
+                        ? '正在思考 · ${widget.text.length} 字'
+                        : '思考过程 · ${widget.text.length} 字',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.outline,
                     ),
@@ -1506,17 +1587,23 @@ class _ThinkingBlockState extends State<_ThinkingBlock> {
               ),
             ),
           ),
-          if (_open)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(2, 6, 0, 2),
-              child: Text(
-                widget.text,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  height: 1.6,
-                ),
-              ),
-            ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topLeft,
+            child: _open
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(2, 6, 0, 2),
+                    child: SelectableText(
+                      widget.text,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        height: 1.6,
+                      ),
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
         ],
       ),
     );
