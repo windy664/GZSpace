@@ -3,6 +3,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gzspace/core/messages_models.dart';
 
 void main() {
+  test('会话副标题：私聊无消息不显示人数', () {
+    const direct = MessageConversation(
+      platform: 'zhihuishu',
+      id: 'd',
+      name: '私聊对象',
+      kind: 'direct',
+      memberCount: 2,
+    );
+    const group = MessageConversation(
+      platform: 'zhihuishu',
+      id: 'g',
+      name: '群',
+      kind: 'group',
+      memberCount: 3,
+    );
+    expect(conversationSubtitle(direct, ''), '');
+    expect(conversationSubtitle(direct, '你好'), '你好');
+    expect(conversationSubtitle(group, ''), '群聊 · 3 人');
+  });
+
   test('media 字段解析，并且 id 中的 # 会被 URL 编码', () {
     final message = MsgMessage.fromJson({
       'platform': 'zhihuishu',

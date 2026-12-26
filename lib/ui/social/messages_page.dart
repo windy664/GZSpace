@@ -1321,14 +1321,8 @@ class _ConversationRowState extends State<_ConversationRow> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final conversation = widget.conversation;
-    final preview = widget.preview.isNotEmpty
-        ? widget.preview
-        : [
-            if (conversation.isGroup) '群聊',
-            if (conversation.memberCount != null)
-              '${conversation.memberCount} 人',
-            if (conversation.disabled) '已停用',
-          ].join(' · ');
+    // 私聊没有消息时不要拿「2 人」冒充内容；只有群聊才显示人数。
+    final preview = conversationSubtitle(conversation, widget.preview);
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -1385,14 +1379,17 @@ class _ConversationRowState extends State<_ConversationRow> {
                       ],
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      preview,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                    if (preview.isEmpty)
+                      const SizedBox(height: 16)
+                    else
+                      Text(
+                        preview,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),

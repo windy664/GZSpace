@@ -132,6 +132,18 @@ class MessageConversation {
   };
 }
 
+/// 会话列表第二行：有消息就用预览；否则只有群聊才显示「群聊 · N 人」，
+/// 私聊没有内容就留空（不要拿「2 人」冒充消息）。
+String conversationSubtitle(MessageConversation conversation, String preview) {
+  if (preview.isNotEmpty) return preview;
+  return [
+    if (conversation.isGroup) '群聊',
+    if (conversation.isGroup && conversation.memberCount != null)
+      '${conversation.memberCount} 人',
+    if (conversation.disabled) '已停用',
+  ].join(' · ');
+}
+
 class MessageMember {
   const MessageMember({
     required this.platform,
