@@ -126,6 +126,20 @@ jobs:
             echo "::warning::未配置 OHOS_SIGNING_TAR_B64，将尝试 AGC 自动签名（托管 runner 上没有登录态，预计失败）"
           fi
 
+      - name: skip signing (temporary)
+        run: |
+          python3 - <<'PY'
+          import os, pathlib
+          p = pathlib.Path(os.environ['HOME']) / 'flutter-ohos/packages/flutter_tools/lib/src/ohos/signing/signing.dart'
+          s = p.read_text()
+          needle = 'Future<void> ensureOhosSignedInfo(OhosProject ohosProject, {String? flavor}) async {'
+          if needle not in s:
+              raise SystemExit('signing.dart: ensureOhosSignedInfo not found')
+          s = s.replace(needle, needle + '\n  return; // CI: unsigned build, signing handled later', 1)
+          p.write_text(s)
+          print('patched', p)
+          PY
+
       - name: build hap
         run: |
           set -euo pipefail
