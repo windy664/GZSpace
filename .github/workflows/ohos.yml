@@ -1,0 +1,125 @@
+name: OHOS (experimental)
+
+# 只在手动触发时跑，不纳入五端主 CI。
+# 目标：在 GitHub 托管 runner 上自举 OHOS 工具链，尝试产出 HAP。
+on:
+  workflow_dispatch:
+    inputs:
+      flutter_ref:
+        description: oh-flutter 的 tag/分支
+        required: false
+        default: 3.50.0+ohos-1.4.3
+      build_mode:
+        description: debug 或 release
+        required: false
+        default: debug
+
+jobs:
+  build-hap:
+    name: build ohos hap
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      # runner 默认磁盘放不下 SDK + engine，先清掉预装的大件。
+      - name: free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip zip libglu1-mesa
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: download OHOS Command Line Tools
+        run: |
+          set -euo pipefail
+          URL="https://repo.huaweicloud.com/harmonyos/ohpm/5.1.0/commandline-tools-linux-x64-5.1.0.840.zip"
+          curl -L --retry 3 -o /tmp/ohos-cli.zip "$URL"
+          mkdir -p "$HOME/ohos"
+          unzip -q /tmp/ohos-cli.zip -d "$HOME/ohos"
+          echo "---- layout ----"
+          find "$HOME/ohos" -maxdepth 3 -type d | head -40
+          echo "---- sdk candidates ----"
+          find "$HOME/ohos" -maxdepth 4 -type d -name sdk | head -5
+
+      - name: clone Flutter OH fork
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "${{ inputs.flutter_ref }}" \
+            https://gitcode.com/oh-flutter/flutter_flutter.git "$HOME/flutter-ohos"
+          "$HOME/flutter-ohos/bin/flutter" --version
+
+      - name: configure env
+        run: |
+          set -euo pipefail
+          TOOL_HOME="$(find "$HOME/ohos" -maxdepth 3 -type d -name 'command-line-tools' | head -1)"
+          if [ -z "$TOOL_HOME" ]; then
+            TOOLS_DIR="$(find "$HOME/ohos" -maxdepth 4 -type d -name tools | head -1)"
+            TOOL_HOME="$(dirname "$TOOLS_DIR")"
+          fi
+          SDK_HOME="$(find "$HOME/ohos" -maxdepth 4 -type d -name sdk | head -1)"
+          echo "TOOL_HOME=$TOOL_HOME"
+          echo "SDK_HOME=$SDK_HOME"
+          {
+            echo "TOOL_HOME=$TOOL_HOME"
+            echo "FLUTTER_OHOS=$HOME/flutter-ohos"
+            if [ -n "$SDK_HOME" ]; then echo "DEVECO_SDK_HOME=$SDK_HOME"; fi
+          } >> "$GITHUB_ENV"
+          echo "$HOME/flutter-ohos/bin" >> "$GITHUB_PATH"
+          for dir in "$TOOL_HOME/bin" "$TOOL_HOME/tools/ohpm/bin" "$TOOL_HOME/tools/hvigor/bin" "$TOOL_HOME/tools/node/bin"; do
+            if [ -d "$dir" ]; then echo "$dir" >> "$GITHUB_PATH"; fi
+          done
+
+      - name: doctor (best effort)
+        continue-on-error: true
+        run: |
+          flutter doctor -v || true
+          echo "---- env ----"
+          env | grep -E 'OHOS|DEVECO|TOOL_HOME' || true
+
+      - name: create ohos platform
+        run: |
+          set -euo pipefail
+          if [ ! -d ohos ]; then
+            flutter create --platforms=ohos .
+          fi
+          ls -la ohos | head -20
+
+      - name: pub get
+        run: flutter pub get
+
+      - name: build hap
+        run: |
+          set -euo pipefail
+          MODE="${{ inputs.build_mode }}"
+          flutter build hap --$MODE --target-platform ohos-arm64
+
+      - name: collect hap
+        if: always()
+        run: |
+          echo "---- hap files ----"
+          find . -name '*.hap' -print || true
+          mkdir -p /tmp/ohos-artifacts
+          find . -name '*.hap' -exec cp {} /tmp/ohos-artifacts/ \; || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ohos-hap
+          path: /tmp/ohos-artifacts
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ohos-ohos-dir
+          path: ohos
+          if-no-files-found: warn
