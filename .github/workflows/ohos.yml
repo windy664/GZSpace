@@ -19,6 +19,8 @@ jobs:
     name: build ohos hap
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      SIGNING_B64: ${{ secrets.OHOS_SIGNING_TAR_B64 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -95,6 +97,34 @@ jobs:
 
       - name: pub get
         run: flutter pub get
+
+      - name: apply signing (from secret)
+        if: env.SIGNING_B64 != ''
+        run: |
+          set -euo pipefail
+          echo "$SIGNING_B64" | base64 -d > /tmp/ohos-signing.tgz
+          rm -rf /tmp/ohos-signing && mkdir -p /tmp/ohos-signing
+          tar xzf /tmp/ohos-signing.tgz -C /tmp/ohos-signing
+          mkdir -p ohos/signing
+          cp /tmp/ohos-signing/build-profile.json5 ohos/build-profile.json5
+          find /tmp/ohos-signing \( -name '*.p12' -o -name '*.cer' -o -name '*.p7b' \) -exec cp {} ohos/signing/ \;
+          python3 - <<'PY'
+          import os, re, pathlib
+          p = pathlib.Path('ohos/build-profile.json5')
+          s = p.read_text()
+          def repl(m):
+              name = os.path.basename(m.group(2).replace('file://', ''))
+              return f'{m.group(1)}${{GITHUB_WORKSPACE}}/ohos/signing/{name}{m.group(3)}'
+          s2 = re.sub(r'(")([^"]+\.(?:p12|cer|p7b))(")', repl, s)
+          p.write_text(s2)
+          print('signing files:', os.listdir('ohos/signing'))
+          PY
+
+      - name: signing check
+        run: |
+          if [ -z "${SIGNING_B64:-}" ]; then
+            echo "::warning::未配置 OHOS_SIGNING_TAR_B64，将尝试 AGC 自动签名（托管 runner 上没有登录态，预计失败）"
+          fi
 
       - name: build hap
         run: |
