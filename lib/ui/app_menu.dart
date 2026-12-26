@@ -33,7 +33,6 @@ class AppMenuEntry {
 }
 
 const double _itemHeight = 32;
-const double _menuWidth = 264;
 
 Future<void> showAppMenu(
   BuildContext context,
@@ -43,6 +42,8 @@ Future<void> showAppMenu(
   if (entries.isEmpty) return;
   final media = MediaQuery.of(context);
   final screen = media.size;
+  // 宽度按最长条目算，不再固定 264（短菜单会留一大片空白）。
+  final menuWidth = _measureWidth(context, entries);
 
   var height = 8.0;
   for (final entry in entries) {
@@ -50,7 +51,7 @@ Future<void> showAppMenu(
     if (entry.separatorAfter) height += 8;
   }
 
-  final left = position.dx.clamp(8.0, screen.width - _menuWidth - 8);
+  final left = position.dx.clamp(8.0, screen.width - menuWidth - 8);
   // 点击点偏下时向上展开，避免菜单被裁掉。
   final openUp = position.dy + height > screen.height - 8;
   final top = openUp
@@ -69,8 +70,12 @@ Future<void> showAppMenu(
           Positioned(
             left: left,
             top: top,
-            width: _menuWidth,
-            child: _MenuSurface(entries: entries, openUp: openUp),
+            width: menuWidth,
+            child: _MenuSurface(
+              key: const ValueKey('app-menu'),
+              entries: entries,
+              openUp: openUp,
+            ),
           ),
         ],
       );
@@ -101,8 +106,38 @@ Future<void> showAppMenu(
   }
 }
 
+double _measureWidth(BuildContext context, List<AppMenuEntry> entries) {
+  final base =
+      Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 13) ??
+      const TextStyle(fontSize: 13);
+  final small =
+      Theme.of(context).textTheme.bodySmall ?? const TextStyle(fontSize: 12);
+  var widest = 0.0;
+  for (final entry in entries) {
+    final label = _textWidth(entry.label, base);
+    var width = label;
+    if (entry.icon != null) width += 15 + 10;
+    if (entry.selected) width += 16 + 4;
+    if (entry.shortcut != null) {
+      width += 8 + _textWidth(entry.shortcut!, small);
+    }
+    if (width > widest) widest = width;
+  }
+  // 行内左右 padding 各 10；再留一点视觉余量。
+  return (widest + 20 + 6).clamp(132.0, 340.0);
+}
+
+double _textWidth(String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    maxLines: 1,
+    textDirection: TextDirection.ltr,
+  )..layout();
+  return painter.width;
+}
+
 class _MenuSurface extends StatelessWidget {
-  const _MenuSurface({required this.entries, required this.openUp});
+  const _MenuSurface({super.key, required this.entries, required this.openUp});
 
   final List<AppMenuEntry> entries;
   final bool openUp;
