@@ -252,7 +252,13 @@ void main() {
   testWidgets('合并多平台会话，无平台 ChoiceChip，新建仍可用', (tester) async {
     await _pump(tester);
     expect(find.byType(ChoiceChip), findsNothing);
-    expect(find.byTooltip('新建群聊'), findsOneWidget);
+    await tester.tap(find.byTooltip('新建'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 200));
+    expect(find.text('新建群聊'), findsOneWidget);
+    expect(find.text('添加联系人'), findsOneWidget);
+    // 关菜单
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
     expect(find.text('测试群'), findsWidgets);
     expect(find.text('智慧树群'), findsWidgets);
   });
@@ -352,7 +358,9 @@ void main() {
     final transport = await _pump(tester);
     await tester.pump(const Duration(milliseconds: 800));
 
-    await tester.tap(find.byTooltip('找人'));
+    await tester.tap(find.byTooltip('新建'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 200));
+    await tester.tap(find.text('添加联系人'));
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('找人'), findsWidgets);
 
@@ -376,7 +384,9 @@ void main() {
     final transport = await _pump(tester, allowAddMembers: true);
     await tester.pump(const Duration(milliseconds: 800));
 
-    await tester.tap(find.byTooltip('找人'));
+    await tester.tap(find.byTooltip('新建'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 200));
+    await tester.tap(find.text('添加联系人'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 800));
     await tester.pumpAndSettle(const Duration(milliseconds: 100));

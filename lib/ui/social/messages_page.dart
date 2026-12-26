@@ -1241,6 +1241,26 @@ class _ConversationPane extends StatelessWidget {
   final VoidCallback onFindPeople;
   final VoidCallback onRetry;
 
+  Future<void> _openAddMenu(BuildContext context) async {
+    final box = context.findRenderObject() as RenderBox?;
+    final position = box == null
+        ? Offset.zero
+        : box.localToGlobal(Offset(0, box.size.height + 4));
+    await showAppMenu(context, position, [
+      if (onCreate != null)
+        AppMenuEntry(
+          label: '新建群聊',
+          icon: Icons.group_add_outlined,
+          onSelected: onCreate,
+        ),
+      AppMenuEntry(
+        label: '添加联系人',
+        icon: Icons.person_add_alt,
+        onSelected: onFindPeople,
+      ),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1263,19 +1283,14 @@ class _ConversationPane extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
-                  IconButton(
-                    tooltip: '找人',
-                    onPressed: onFindPeople,
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.person_search_outlined, size: 18),
-                  ),
-                  if (onCreate != null)
-                    IconButton(
-                      tooltip: '新建群聊',
-                      onPressed: onCreate,
+                  Builder(
+                    builder: (context) => IconButton(
+                      tooltip: '新建',
+                      onPressed: () => _openAddMenu(context),
                       visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.add, size: 18),
                     ),
+                  ),
                 ],
               ),
             ),
