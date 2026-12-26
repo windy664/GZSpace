@@ -124,7 +124,7 @@ double _measureWidth(BuildContext context, List<AppMenuEntry> entries) {
     if (width > widest) widest = width;
   }
   // 行内左右 padding 各 10；再留一点视觉余量。
-  return (widest + 20 + 6).clamp(132.0, 340.0);
+  return (widest + 20 + 4).clamp(92.0, 300.0);
 }
 
 double _textWidth(String text, TextStyle style) {

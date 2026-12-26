@@ -24,8 +24,8 @@ void main() {
     await tester.pumpAndSettle(const Duration(milliseconds: 200));
 
     final size = tester.getSize(find.byKey(const ValueKey('app-menu')));
-    expect(size.width, lessThan(200));
-    expect(size.width, greaterThan(120));
+    expect(size.width, lessThan(120));
+    expect(size.width, greaterThan(80));
   });
 
   testWidgets('长菜单不会超过上限', (tester) async {
@@ -51,6 +51,6 @@ void main() {
     await tester.pumpAndSettle(const Duration(milliseconds: 200));
 
     final size = tester.getSize(find.byKey(const ValueKey('app-menu')));
-    expect(size.width, lessThanOrEqualTo(340));
+    expect(size.width, lessThanOrEqualTo(300));
   });
 }

@@ -2100,6 +2100,10 @@ class _Bubble extends StatelessWidget {
     const radius = Radius.circular(18);
     const tail = Radius.circular(4);
     const avatarSize = 34.0;
+    final isMedia =
+        message.media != null &&
+        message.kind != 'text' &&
+        message.kind != 'other';
 
     // IntrinsicWidth：气泡随文字收缩，避免短消息后面一大片空白。
     final bubble = IntrinsicWidth(
@@ -2113,18 +2117,23 @@ class _Bubble extends StatelessWidget {
         child: GestureDetector(
           child: Container(
             constraints: const BoxConstraints(maxWidth: 480, minWidth: 52),
-            padding: const EdgeInsets.fromLTRB(14, 9, 12, 7),
-            decoration: BoxDecoration(
-              color: mine
-                  ? theme.colorScheme.primaryContainer
-                  : theme.colorScheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.only(
-                topLeft: radius,
-                topRight: radius,
-                bottomLeft: mine || !showTail ? radius : tail,
-                bottomRight: mine && showTail ? tail : radius,
-              ),
-            ),
+            // 多媒体消息不要气泡底色/内边距，直接展示内容。
+            padding: isMedia
+                ? EdgeInsets.zero
+                : const EdgeInsets.fromLTRB(14, 9, 12, 7),
+            decoration: isMedia
+                ? null
+                : BoxDecoration(
+                    color: mine
+                        ? theme.colorScheme.primaryContainer
+                        : theme.colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.only(
+                      topLeft: radius,
+                      topRight: radius,
+                      bottomLeft: mine || !showTail ? radius : tail,
+                      bottomRight: mine && showTail ? tail : radius,
+                    ),
+                  ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2141,9 +2150,7 @@ class _Bubble extends StatelessWidget {
                     ),
                   ),
                 // 媒体优先：图片直接显示；音视频/文件显示图标 + 文件名。
-                if (message.media != null &&
-                    message.kind != 'text' &&
-                    message.kind != 'other')
+                if (isMedia)
                   _MediaContent(
                     message: message,
                     baseUrl: baseUrl,
@@ -2165,18 +2172,19 @@ class _Bubble extends StatelessWidget {
                       ),
                     ),
                   ),
-                const SizedBox(height: 2),
+                SizedBox(height: isMedia ? 4 : 2),
                 Row(
+                  mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     Text(
                       _time(message.at),
                       style: theme.textTheme.labelSmall?.copyWith(
-                        color: mine
-                            ? theme.colorScheme.onPrimaryContainer.withValues(
+                        color: isMedia || !mine
+                            ? theme.colorScheme.outline
+                            : theme.colorScheme.onPrimaryContainer.withValues(
                                 alpha: 0.6,
-                              )
-                            : theme.colorScheme.outline,
+                              ),
                       ),
                     ),
                     if (mine) ...[
