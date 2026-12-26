@@ -20,9 +20,12 @@ enum _MessageState { sending, sent, delivered, read }
 /// 能力位驱动 UI：平台不支持的功能不渲染按钮。
 /// 历史按 TG 式分页：首屏一页、上滑更旧、轮询只拉新消息。
 class MessagesPage extends StatefulWidget {
-  const MessagesPage({super.key, required this.controller});
+  const MessagesPage({super.key, required this.controller, this.diskCache});
 
   final AppController controller;
+
+  /// 测试可注入；生产用默认应用数据目录。
+  final MessagesDiskCache? diskCache;
 
   @override
   State<MessagesPage> createState() => _MessagesPageState();
@@ -69,7 +72,7 @@ class _MessagesPageState extends State<MessagesPage> {
   /// 智慧树 cookie 里的真实姓名（本机「身份」可能被改成简称）。
   String? _zhihuishuRealName;
 
-  final _disk = MessagesDiskCache();
+  late final _disk = widget.diskCache ?? MessagesDiskCache();
   bool _hydratedFromDisk = false;
 
   static const _pageLimit = 50;
