@@ -138,6 +138,17 @@ class ChatTurn {
     parts.add(TurnPart(kind: TurnPartKind.answer, text: trimmed));
   }
 
+  /// 任务终态时用后端 summary **覆盖**流式正文。
+  ///
+  /// 流式 delta 可能因为 SSE 在终态瞬间断开而少最后一截（后端有过这个竞态）；
+  /// summary 是落库的完整交付物，终态后以它为准。
+  void replaceAnswer(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return;
+    parts.removeWhere((part) => part.kind == TurnPartKind.answer);
+    parts.add(TurnPart(kind: TurnPartKind.answer, text: trimmed));
+  }
+
   /// 所有思考片段拼接（兼容旧逻辑 / 空判断）。
   String get thinking => parts
       .where((part) => part.kind == TurnPartKind.thinking)

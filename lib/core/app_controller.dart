@@ -1050,10 +1050,15 @@ class AppController extends ChangeNotifier {
           status: task.status,
         );
         next.copyStreamFrom(turn);
-        // 没有流式正文时，用任务 summary 补一段答案。
+        // 没有流式正文时，用任务 summary 补一段答案；任务已结束时以 summary
+        // 覆盖流式正文（防止 SSE 在终态瞬间断开导致最后一截丢失）。
         final summary = task.summary?.trim() ?? '';
         if (summary.isNotEmpty) {
-          next.text = summary;
+          if (task.status.isTerminal) {
+            next.replaceAnswer(summary);
+          } else {
+            next.text = summary;
+          }
         }
         // 任务已结束时，未收到 end 的工具标签也应收掉，避免一直转圈。
         if (task.status.isTerminal) {
