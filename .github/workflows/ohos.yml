@@ -112,9 +112,10 @@ jobs:
           import os, re, pathlib
           p = pathlib.Path('ohos/build-profile.json5')
           s = p.read_text()
+          root = os.environ['GITHUB_WORKSPACE']
           def repl(m):
               name = os.path.basename(m.group(2).replace('file://', ''))
-              return f'{m.group(1)}${{GITHUB_WORKSPACE}}/ohos/signing/{name}{m.group(3)}'
+              return f'{m.group(1)}{root}/ohos/signing/{name}{m.group(3)}'
           s2 = re.sub(r'(")([^"]+\.(?:p12|cer|p7b))(")', repl, s)
           p.write_text(s2)
           print('signing files:', os.listdir('ohos/signing'))
