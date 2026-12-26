@@ -1079,6 +1079,7 @@ class _MessagesPageState extends State<MessagesPage> {
               setState(() => _narrowThread = true);
             },
             onCreate: _createPlatform != null ? () => _manage('create') : null,
+            onFindPeople: _findPeople,
             onRetry: _loadPlatforms,
           );
           final currentKey = _current == null ? '' : _key(_current!);
@@ -1124,6 +1125,42 @@ class _MessagesPageState extends State<MessagesPage> {
         },
       ),
     );
+  }
+
+  /// 找人：后端聚合搜索（300ms debounce），选中后按能力位决定能否拉进群。
+  Future<void> _findPeople() async {
+    final transport = widget.controller.transport;
+    final conversation = _current;
+    final platform = _platformOf(conversation);
+    if (transport == null || platform == null) return;
+    final person = await showDialog<MessagePerson>(
+      context: context,
+      builder: (context) => _PeoplePicker(
+        transport: transport,
+        platform: platform,
+        baseUrl: widget.controller.baseUrl,
+        token: widget.controller.token,
+      ),
+    );
+    if (person == null || !mounted) return;
+    if (conversation == null) return;
+    if (!platform.capabilities.addMembers) {
+      _showSnack('${platform.name} 当前不支持添加成员');
+      return;
+    }
+    try {
+      await transport.call('messages.addMembers', {
+        'platform': conversation.platform,
+        'conversation_id': conversation.id,
+        'member_ids': [person.id],
+      });
+      await _loadMembers(conversation: conversation);
+      if (!mounted) return;
+      _showSnack('已添加 ${person.displayName}');
+    } on TransportException catch (error) {
+      if (!mounted) return;
+      _showSnack(_describe(error));
+    }
   }
 
   Future<void> _showMembers(BuildContext context) async {
@@ -1185,6 +1222,7 @@ class _ConversationPane extends StatelessWidget {
     required this.error,
     required this.onSelect,
     required this.onCreate,
+    required this.onFindPeople,
     required this.onRetry,
   });
 
@@ -1200,6 +1238,7 @@ class _ConversationPane extends StatelessWidget {
   final String? error;
   final ValueChanged<MessageConversation> onSelect;
   final VoidCallback? onCreate;
+  final VoidCallback onFindPeople;
   final VoidCallback onRetry;
 
   @override
@@ -1224,6 +1263,12 @@ class _ConversationPane extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
+                  IconButton(
+                    tooltip: '找人',
+                    onPressed: onFindPeople,
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.person_search_outlined, size: 18),
+                  ),
                   if (onCreate != null)
                     IconButton(
                       tooltip: '新建群聊',
@@ -2743,6 +2788,176 @@ class _PersonAvatar extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// 找人选择器：后端聚合搜索（id / 真名 / 微信昵称），300ms debounce。
+class _PeoplePicker extends StatefulWidget {
+  const _PeoplePicker({
+    required this.transport,
+    required this.platform,
+    required this.baseUrl,
+    required this.token,
+  });
+
+  final Ru41Transport transport;
+  final MessagePlatform platform;
+  final String baseUrl;
+  final String token;
+
+  @override
+  State<_PeoplePicker> createState() => _PeoplePickerState();
+}
+
+class _PeoplePickerState extends State<_PeoplePicker> {
+  final _input = TextEditingController();
+  Timer? _debounce;
+  List<MessagePerson> _results = const [];
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _search('');
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), () => _search(value));
+  }
+
+  Future<void> _search(String query) async {
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final raw = await widget.transport.call('messages.people', {
+        'q': query.trim(),
+        'platform': widget.platform.id,
+      });
+      final list = [
+        for (final item in (raw as List?) ?? const [])
+          if (item is Map<String, dynamic>) MessagePerson.fromJson(item),
+      ];
+      if (!mounted) return;
+      setState(() => _results = list);
+    } on TransportException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.code == 'network' ? '网络超时' : error.code;
+      });
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: Row(
+        children: [
+          const Text('找人'),
+          const Spacer(),
+          Text(
+            widget.platform.name,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.outline,
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 460,
+        height: 430,
+        child: Column(
+          children: [
+            TextField(
+              key: const ValueKey('people-search'),
+              controller: _input,
+              autofocus: true,
+              onChanged: _onChanged,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: '搜 id / 真名 / 微信昵称',
+                prefixIcon: const Icon(Icons.search, size: 18),
+                filled: true,
+                fillColor: theme.colorScheme.surfaceContainerHigh,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (_loading) const LinearProgressIndicator(minHeight: 2),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+              ),
+            Expanded(
+              child: _results.isEmpty && !_loading
+                  ? Center(
+                      child: Text(
+                        '没找到',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: _results.length,
+                      itemBuilder: (context, index) {
+                        final person = _results[index];
+                        return ListTile(
+                          dense: true,
+                          leading: _PersonAvatar(
+                            name: person.name,
+                            url: person.avatar,
+                            baseUrl: widget.baseUrl,
+                            token: widget.token,
+                            size: 34,
+                          ),
+                          title: Text(person.displayName),
+                          subtitle: Text(
+                            [
+                              if (person.direct) '可私聊',
+                              if (person.sources.isNotEmpty)
+                                '${person.sources.length} 个共同群',
+                              if (person.id.isNotEmpty) person.id,
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () => Navigator.of(context).pop(person),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+      ],
     );
   }
 }

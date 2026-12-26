@@ -144,6 +144,47 @@ String conversationSubtitle(MessageConversation conversation, String preview) {
   ].join(' · ');
 }
 
+class MessagePerson {
+  const MessagePerson({
+    required this.platform,
+    required this.id,
+    required this.name,
+    this.nick = '',
+    this.avatar,
+    this.sources = const [],
+    this.direct = false,
+    this.email = '',
+  });
+
+  final String platform;
+  final String id;
+  final String name;
+  final String nick;
+  final String? avatar;
+
+  /// 此人出现的会话 id（学习通跨群聚合；智慧树通讯录为空）。
+  final List<String> sources;
+  final bool direct;
+  final String email;
+
+  String get initial => name.trim().isEmpty ? '?' : name.trim().substring(0, 1);
+
+  String get displayName => nick.trim().isEmpty ? name : '$name（$nick）';
+
+  factory MessagePerson.fromJson(Map<String, dynamic> json) => MessagePerson(
+    platform: '${json['platform'] ?? ''}',
+    id: '${json['id'] ?? ''}',
+    name: '${json['name'] ?? ''}',
+    nick: '${json['nick'] ?? ''}',
+    avatar: json['avatar'] as String?,
+    sources: [
+      for (final item in (json['sources'] as List?) ?? const []) '$item',
+    ],
+    direct: json['direct'] == true,
+    email: '${json['email'] ?? ''}',
+  );
+}
+
 class MessageMember {
   const MessageMember({
     required this.platform,
@@ -152,6 +193,7 @@ class MessageMember {
     this.nativeId,
     this.avatar,
     this.role = '',
+    this.nick = '',
   });
 
   final String platform;
@@ -161,7 +203,12 @@ class MessageMember {
   final String? avatar;
   final String role;
 
+  /// 微信昵称（智慧树 TIM 资料）。
+  final String nick;
+
   String get initial => name.trim().isEmpty ? '?' : name.trim().substring(0, 1);
+
+  String get displayName => nick.trim().isEmpty ? name : '$name（$nick）';
 
   factory MessageMember.fromJson(Map<String, dynamic> json) => MessageMember(
     platform: '${json['platform'] ?? ''}',
@@ -170,6 +217,7 @@ class MessageMember {
     name: '${json['name'] ?? ''}',
     avatar: json['avatar'] as String?,
     role: '${json['role'] ?? ''}',
+    nick: '${json['nick'] ?? ''}',
   );
 
   Map<String, dynamic> toJson() => {

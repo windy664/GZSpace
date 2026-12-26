@@ -129,6 +129,14 @@ class HttpTransport implements Ru41Transport {
       'todos.postpone' => _todoAction(p, 'postpone'),
       'todos.rename' => _todoAction(p, 'rename'),
       'messages.platforms' => _send('GET', _uri('/api/v1/messages/platforms')),
+      'messages.people' => _send(
+        'GET',
+        _uri('/api/v1/messages/people', {
+          if (p['q'] != null) 'q': '${p['q']}',
+          if (p['platform'] != null && '${p['platform']}'.isNotEmpty)
+            'platform': '${p['platform']}',
+        }),
+      ),
       'messages.conversations' => _send(
         'GET',
         _uri(

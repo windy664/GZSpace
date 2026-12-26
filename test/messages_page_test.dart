@@ -8,6 +8,9 @@ import 'package:gzspace/core/transport.dart';
 import 'package:gzspace/ui/social/messages_page.dart';
 
 class _Messages implements Ru41Transport {
+  _Messages({this.allowAddMembers = false});
+
+  final bool allowAddMembers;
   final calls = <String, List<Map<String, dynamic>?>>{};
   final sent = <String>[];
   final historyCalls = <Map<String, dynamic>?>[];
@@ -30,6 +33,7 @@ class _Messages implements Ru41Transport {
               'send_text': true,
               'recall': true,
               'create_conversation': true,
+              'add_members': allowAddMembers,
             },
           },
           {
@@ -42,6 +46,8 @@ class _Messages implements Ru41Transport {
               'recall': true,
               'create_conversation': false,
               'rename_conversation': false,
+              'add_members': true,
+              'remove_members': true,
             },
           },
         ];
@@ -187,6 +193,19 @@ class _Messages implements Ru41Transport {
         };
       case 'messages.recall':
         return {'success': true};
+      case 'messages.people':
+        return [
+          {
+            'platform': 'chaoxing',
+            'id': 'p1',
+            'name': '何毅',
+            'nick': '在何之洲',
+            'sources': ['c1'],
+            'direct': false,
+          },
+        ];
+      case 'messages.addMembers':
+        return {'ok': true};
     }
     return const {};
   }
@@ -203,12 +222,13 @@ class _Messages implements Ru41Transport {
 Future<_Messages> _pump(
   WidgetTester tester, {
   String? profileName,
+  bool allowAddMembers = false,
   Size size = const Size(1300, 900),
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final transport = _Messages();
+  final transport = _Messages(allowAddMembers: allowAddMembers);
   final controller = AppController(transport);
   if (profileName != null) {
     controller.profile = UserProfile(name: profileName);
@@ -326,6 +346,48 @@ void main() {
 
     expect(transport.sent, ['你好']);
     expect(find.text('你好'), findsOneWidget);
+  });
+
+  testWidgets('找人：300ms debounce，按能力位决定能否拉群', (tester) async {
+    final transport = await _pump(tester);
+    await tester.pump(const Duration(milliseconds: 800));
+
+    await tester.tap(find.byTooltip('找人'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('找人'), findsWidgets);
+
+    // 首屏空查询已发一次；输入后 300ms 才再发
+    final before = transport.calls['messages.people']!.length;
+    await tester.enterText(find.byKey(const ValueKey('people-search')), '何');
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(transport.calls['messages.people']!.length, before);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(transport.calls['messages.people']!.length, before + 1);
+    expect(transport.calls['messages.people']!.last!['q'], '何');
+
+    expect(find.textContaining('在何之洲'), findsOneWidget);
+    await tester.tap(find.textContaining('在何之洲'));
+    await tester.pump(const Duration(milliseconds: 300));
+    // 学习通 add_members=false → 只提示
+    expect(find.textContaining('不支持添加成员'), findsOneWidget);
+  });
+
+  testWidgets('有 add_members 能力时，找人后可以拉进群', (tester) async {
+    final transport = await _pump(tester, allowAddMembers: true);
+    await tester.pump(const Duration(milliseconds: 800));
+
+    await tester.tap(find.byTooltip('找人'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.byKey(const ValueKey('people-search')), findsOneWidget);
+    expect(find.textContaining('在何之洲'), findsOneWidget);
+    await tester.tap(find.textContaining('在何之洲'));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final call = transport.calls['messages.addMembers']!.single!;
+    expect(call['member_ids'], ['p1']);
+    expect(find.textContaining('已添加'), findsOneWidget);
   });
 
   testWidgets('自己的消息右键可撤回', (tester) async {
