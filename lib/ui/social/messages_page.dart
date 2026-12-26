@@ -1562,7 +1562,6 @@ class _ThreadPaneState extends State<_ThreadPane> {
   final _focus = FocusNode();
   bool _atBottom = true;
   MsgMessage? _reply;
-  final _reactions = <String, String>{};
   int _lastCount = 0;
 
   @override
@@ -1857,7 +1856,6 @@ class _ThreadPaneState extends State<_ThreadPane> {
                                 baseUrl: widget.baseUrl,
                                 token: widget.token,
                                 state: widget.stateOf(message),
-                                reaction: _reactions[message.id],
                                 canRecall: caps.recall && mine,
                                 onAction: (action) =>
                                     _bubbleAction(message, action),
@@ -1929,14 +1927,6 @@ class _ThreadPaneState extends State<_ThreadPane> {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(const SnackBar(content: Text('已复制')));
-      case 'react':
-        setState(() {
-          if (_reactions[message.id] == '❤️') {
-            _reactions.remove(message.id);
-          } else {
-            _reactions[message.id] = '❤️';
-          }
-        });
     }
   }
 
@@ -2080,7 +2070,6 @@ class _Bubble extends StatelessWidget {
     required this.baseUrl,
     required this.token,
     required this.state,
-    required this.reaction,
     required this.canRecall,
     required this.onAction,
     required this.onRecall,
@@ -2101,7 +2090,6 @@ class _Bubble extends StatelessWidget {
   final String baseUrl;
   final String token;
   final _MessageState state;
-  final String? reaction;
   final bool canRecall;
   final ValueChanged<String> onAction;
   final VoidCallback onRecall;
@@ -2123,7 +2111,6 @@ class _Bubble extends StatelessWidget {
           }
         },
         child: GestureDetector(
-          onDoubleTap: () => onAction('react'),
           child: Container(
             constraints: const BoxConstraints(maxWidth: 480, minWidth: 52),
             padding: const EdgeInsets.fromLTRB(14, 9, 12, 7),
@@ -2210,22 +2197,7 @@ class _Bubble extends StatelessWidget {
       crossAxisAlignment: mine
           ? CrossAxisAlignment.end
           : CrossAxisAlignment.start,
-      children: [
-        bubble,
-        if (reaction != null)
-          Transform.translate(
-            offset: const Offset(0, -4),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: theme.colorScheme.outlineVariant),
-              ),
-              child: Text(reaction!, style: const TextStyle(fontSize: 12)),
-            ),
-          ),
-      ],
+      children: [bubble],
     );
 
     // TG：群聊对方消息左侧带头像（贴气泡左上角）；单聊/自己不带头像。
@@ -2286,11 +2258,6 @@ class _Bubble extends StatelessWidget {
         label: '复制',
         icon: Icons.copy_outlined,
         onSelected: () => onAction('copy'),
-      ),
-      AppMenuEntry(
-        label: reaction == null ? '添加反应 ❤️' : '移除反应',
-        icon: Icons.favorite_border,
-        onSelected: () => onAction('react'),
       ),
       if (canRecall)
         AppMenuEntry(
