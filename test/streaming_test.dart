@@ -83,6 +83,11 @@ void main() {
     expect(find.text('今天有 3 件事'), findsOneWidget);
     expect(find.text('jwxt.classes'), findsOneWidget);
     expect(find.textContaining('思考过程'), findsOneWidget);
+    // 工具标签在上，思考控件在下
+    expect(
+      tester.getTopLeft(find.text('jwxt.classes')).dy,
+      lessThan(tester.getTopLeft(find.textContaining('思考过程')).dy),
+    );
     expect(find.textContaining('先看看课表'), findsNothing);
 
     // 再思考一段：新开一块并展开，旧的保持折叠。
@@ -160,5 +165,55 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('第 1 次'), findsOneWidget);
     expect(find.textContaining('ls /tmp/0'), findsOneWidget);
+  });
+
+  testWidgets('思考过程变长时自动跟随到底部', (tester) async {
+    tester.view.physicalSize = const Size(900, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final controller = AppController(_Noop());
+    addTearDown(controller.dispose);
+    controller.conversations.add(
+      Conversation(
+        id: 'c3',
+        updatedAt: 1,
+        turns: [
+          ChatTurn(role: ChatRole.user, text: '开始吧', at: 1),
+          ChatTurn(
+            role: ChatRole.assistant,
+            text: '',
+            at: 2,
+            taskId: 44,
+            status: TaskStatus.running,
+          ),
+        ],
+      ),
+    );
+    controller.selectConversation('c3');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ChatView(controller: controller)),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    for (var index = 0; index < 40; index++) {
+      controller.applyRunEvent(
+        TransportEvent(
+          type: 'run.thinking',
+          data: {'task_id': 44, 'text': '思考第 $index 段，需要换行。\\n'},
+        ),
+      );
+    }
+    await tester.pump(const Duration(milliseconds: 400));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    final list = tester.widget<ListView>(find.byType(ListView).first);
+    final scroll = list.controller!;
+    expect(scroll.position.maxScrollExtent, greaterThan(0));
+    expect(scroll.position.pixels, closeTo(scroll.position.maxScrollExtent, 2));
   });
 }

@@ -24,6 +24,7 @@ class _ChatViewState extends State<ChatView> {
   final _scroll = ScrollController();
   final _composerKey = GlobalKey<_ComposerState>();
   int _lastCount = 0;
+  int _lastSignature = 0;
   bool _atBottom = true;
 
   @override
@@ -32,6 +33,7 @@ class _ChatViewState extends State<ChatView> {
     widget.controller.addListener(_onChanged);
     _scroll.addListener(_onScroll);
     _lastCount = widget.controller.chat.length;
+    _lastSignature = _contentSignature();
   }
 
   @override
@@ -59,19 +61,45 @@ class _ChatViewState extends State<ChatView> {
     );
   }
 
+  /// 当前最后一条助手回合的内容长度：思考/正文变长、工具增加都要跟随滚动。
+  int _contentSignature() {
+    final chat = widget.controller.chat;
+    if (chat.isEmpty) return 0;
+    final turn = chat.last;
+    var total = _lastCount * 100000; // 条数变化也算
+    total += turn.text.length;
+    for (final part in turn.parts) {
+      total += part.text.length;
+    }
+    total += turn.tools.length * 5000;
+    for (final tool in turn.tools) {
+      total += (tool.detail?.length ?? 0);
+    }
+    return total;
+  }
+
   void _onChanged() {
     final count = widget.controller.chat.length;
-    final grew = count > _lastCount;
+    final signature = _contentSignature();
+    final grew = count > _lastCount || signature > _lastSignature;
     _lastCount = count;
-    if (!grew) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scroll.hasClients) return;
+    _lastSignature = signature;
+    if (!grew || !_atBottom) return;
+    _followToBottom();
+  }
+
+  /// 内容变长（思考/正文/工具）时跟随到底部。
+  void _followToBottom() {
+    void toBottom() {
+      if (!mounted || !_scroll.hasClients || !_atBottom) return;
       _scroll.animateTo(
         _scroll.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 240),
-        curve: const Cubic(0.16, 1, 0.3, 1),
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
       );
-    });
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => toBottom());
   }
 
   @override
