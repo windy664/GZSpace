@@ -342,7 +342,7 @@ class MsgMessage {
   String get displayText {
     if (isNotice) return noticeText;
     return switch (kind) {
-      'text' => text,
+      'text' => text.isEmpty ? '[非文本消息]' : text,
       'image' => text.isEmpty ? '[图片]' : '[图片] $text',
       'file' => text.isEmpty ? '[文件]' : '[文件] $text',
       'audio' => text.isEmpty ? '[语音]' : '[语音] $text',
