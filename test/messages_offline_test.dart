@@ -103,6 +103,8 @@ void main() {
 
     expect(find.text('离线群'), findsWidgets);
     expect(find.text('缓存里的消息'), findsWidgets);
+    // 明确告诉用户这是缓存，不是实时数据
+    expect(find.text('离线 · 显示本地缓存'), findsWidgets);
 
     // 卸掉页面，取消轮询定时器，避免测试结束时还有异步 setState。
     await tester.pumpWidget(const SizedBox());

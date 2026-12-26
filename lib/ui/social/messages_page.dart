@@ -289,7 +289,8 @@ class _MessagesPageState extends State<MessagesPage> {
       _persistDisk();
     } on TransportException catch (error) {
       if (!mounted) return;
-      if (!_hydratedFromDisk) setState(() => _error = _describe(error));
+      // 有缓存也保留错误提示（UI 会显示成「离线 · 显示本地缓存」）。
+      setState(() => _error = _describe(error));
     } finally {
       if (mounted) setState(() => _loadingPlatforms = false);
     }
@@ -342,7 +343,7 @@ class _MessagesPageState extends State<MessagesPage> {
       ]);
       if (!mounted) return;
       if (list.isEmpty) {
-        if (_conversations.isEmpty && errors.isNotEmpty) {
+        if (errors.isNotEmpty) {
           setState(() => _error = errors.join('；'));
         }
         return;
@@ -1077,6 +1078,10 @@ class _MessagesPageState extends State<MessagesPage> {
             token: widget.controller.token,
             loading: _loadingPlatforms || _loadingConversations,
             error: _error,
+            offline:
+                _error != null &&
+                _hydratedFromDisk &&
+                _conversations.isNotEmpty,
             onSelect: (conversation) {
               _open(conversation);
               setState(() => _narrowThread = true);
@@ -1111,6 +1116,10 @@ class _MessagesPageState extends State<MessagesPage> {
             onLoadOlder: _loadOlderMessages,
             onBack: wide ? null : () => setState(() => _narrowThread = false),
             error: _error,
+            offline:
+                _error != null &&
+                _hydratedFromDisk &&
+                _conversations.isNotEmpty,
           );
           if (wide) {
             return Row(
@@ -1223,6 +1232,7 @@ class _ConversationPane extends StatelessWidget {
     required this.token,
     required this.loading,
     required this.error,
+    required this.offline,
     required this.onSelect,
     required this.onCreate,
     required this.onFindPeople,
@@ -1239,6 +1249,7 @@ class _ConversationPane extends StatelessWidget {
   final String token;
   final bool loading;
   final String? error;
+  final bool offline;
   final ValueChanged<MessageConversation> onSelect;
   final VoidCallback? onCreate;
   final VoidCallback onFindPeople;
@@ -1300,15 +1311,31 @@ class _ConversationPane extends StatelessWidget {
           ),
           if (loading) const LinearProgressIndicator(minHeight: 2),
           if (error != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+            Container(
+              margin: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+              padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+              decoration: BoxDecoration(
+                color: offline
+                    ? theme.colorScheme.surfaceContainerHigh
+                    : theme.colorScheme.errorContainer.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(8),
+              ),
               child: Row(
                 children: [
+                  if (offline)
+                    Icon(
+                      Icons.cloud_off_outlined,
+                      size: 15,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  if (offline) const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      error!,
+                      offline ? '离线 · 显示本地缓存' : error!,
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.error,
+                        color: offline
+                            ? theme.colorScheme.onSurfaceVariant
+                            : theme.colorScheme.error,
                       ),
                     ),
                   ),
@@ -1501,6 +1528,7 @@ class _ThreadPane extends StatefulWidget {
     required this.onLoadOlder,
     required this.onBack,
     required this.error,
+    required this.offline,
   });
 
   final MessagePlatform? platform;
@@ -1524,6 +1552,7 @@ class _ThreadPane extends StatefulWidget {
   final VoidCallback onLoadOlder;
   final VoidCallback? onBack;
   final String? error;
+  final bool offline;
 
   @override
   State<_ThreadPane> createState() => _ThreadPaneState();
