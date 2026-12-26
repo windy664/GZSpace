@@ -124,7 +124,13 @@ class _MessagesPageState extends State<MessagesPage> {
     _conversations = snap.conversations;
     _historyCache
       ..clear()
-      ..addAll(snap.histories);
+      ..addAll({
+        for (final entry in snap.histories.entries)
+          entry.key: [
+            for (final message in entry.value)
+              if (!message.isAnonymousJoinNotice) message,
+          ],
+      });
     _membersCache
       ..clear()
       ..addAll(snap.members);
@@ -560,8 +566,11 @@ class _MessagesPageState extends State<MessagesPage> {
       for (final message in previous) message.id: message,
       for (final message in page.messages) message.id: message,
     };
-    final list = merged.values.toList()
-      ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
+    final list =
+        merged.values
+            .where((message) => !message.isAnonymousJoinNotice)
+            .toList()
+          ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
     final trimmed = _trimCache(list);
     _historyCache[key] = trimmed;
     // 仅在首次灌入缓存时写下翻游标；已上翻过的会话不被预取覆盖。

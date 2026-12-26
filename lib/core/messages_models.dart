@@ -252,6 +252,13 @@ class MsgMessage {
   /// 居中灰条（系统提示 / 撤回），不是左右气泡。
   bool get isNotice => isSystem || isRecalled || isSystemText;
 
+  /// 「加入群聊 / 退出群聊」但没有任何当事人信息：显示出来只是噪音。
+  bool get isAnonymousJoinNotice =>
+      kind == 'system' &&
+      senderId.isEmpty &&
+      senderName.isEmpty &&
+      (text.contains('加入群聊') || text.contains('退出群聊'));
+
   /// 系统提示的完整文案：去掉方括号，并补上「谁」。
   ///
   /// 后端给的是 `[撤回了一条消息]` / `加入群聊` 这类没有主语的片段，
