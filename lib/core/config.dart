@@ -44,6 +44,23 @@ class AppConfig {
   /// SQLite 路径；空表示由 Rust 决定。
   static const String ffiDbPath = String.fromEnvironment('RU41_FFI_DB');
 
+  /// 学校两台常用入口：换网段时自动探测，不用重新编译。
+  static const List<String> knownBaseUrls = [
+    'http://192.168.50.1:4141',
+    'http://192.168.1.223:4141',
+  ];
+
+  /// 探测顺序：钥匙串保存的 → 编译期 → 已知地址；去重保序。
+  static List<String> candidateBaseUrls(String saved, String compiled) {
+    final out = <String>[];
+    for (final raw in [saved, compiled, ...knownBaseUrls]) {
+      final url = raw.trim().replaceAll(RegExp(r'/+$'), '');
+      if (url.isEmpty || out.contains(url)) continue;
+      out.add(url);
+    }
+    return out;
+  }
+
   static bool get useFfi => transport.toLowerCase() == 'ffi';
 
   /// 运行时动态库位置：

@@ -5,6 +5,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -218,6 +219,13 @@ class AppController extends ChangeNotifier {
       if (saved != null) {
         _baseUrl = saved.baseUrl;
         _token = saved.token;
+      }
+      // HTTP 模式：换网段后自动在已知地址里挑一个能连上的。
+      if (!AppConfig.useFfi) {
+        final reachable = await _probeBaseUrl(
+          AppConfig.candidateBaseUrls(_baseUrl, AppConfig.baseUrl),
+        );
+        if (reachable != null) _baseUrl = reachable;
       }
       await _restoreLocal();
       // 自己的头像默认取智慧树（本机 cookie）；不阻塞连接。
@@ -649,6 +657,40 @@ class AppController extends ChangeNotifier {
         title: title,
         body: body.isEmpty ? null : body,
       );
+    }
+  }
+
+  /// 并发探测候选地址；任何一个 HTTP 响应（含 401）都算「地址可达」。
+  Future<String?> _probeBaseUrl(List<String> candidates) async {
+    if (candidates.isEmpty) return null;
+    final results = await Future.wait([
+      for (final url in candidates) _reachable(url),
+    ]);
+    for (var index = 0; index < candidates.length; index++) {
+      if (results[index]) return candidates[index];
+    }
+    return null;
+  }
+
+  Future<bool> _reachable(String baseUrl) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 2);
+    try {
+      final uri = Uri.parse('$baseUrl/api/v1/status');
+      final request = await client
+          .getUrl(uri)
+          .timeout(const Duration(milliseconds: 1500));
+      if (_token.isNotEmpty) {
+        request.headers.set('Authorization', 'Bearer $_token');
+      }
+      final response = await request.close().timeout(
+        const Duration(milliseconds: 1500),
+      );
+      await response.drain<void>();
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
     }
   }
 
