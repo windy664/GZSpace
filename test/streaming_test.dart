@@ -97,4 +97,68 @@ void main() {
     expect(find.textContaining('补充截止时间'), findsOneWidget);
     expect(find.textContaining('先看看课表'), findsNothing);
   });
+  testWidgets('同名工具合并成 ×N，点开能看每次详情', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final controller = AppController(_Noop());
+    addTearDown(controller.dispose);
+    controller.conversations.add(
+      Conversation(
+        id: 'c2',
+        updatedAt: 1,
+        turns: [
+          ChatTurn(
+            role: ChatRole.assistant,
+            text: '',
+            at: 1,
+            taskId: 43,
+            status: TaskStatus.running,
+          ),
+        ],
+      ),
+    );
+    controller.selectConversation('c2');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ChatView(controller: controller)),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    for (var index = 0; index < 3; index++) {
+      controller.applyRunEvent(
+        TransportEvent(
+          type: 'run.tool',
+          data: {
+            'task_id': 43,
+            'tool': 'bash',
+            'phase': 'start',
+            'detail': 'ls /tmp/$index',
+          },
+        ),
+      );
+      controller.applyRunEvent(
+        TransportEvent(
+          type: 'run.tool',
+          data: {
+            'task_id': 43,
+            'tool': 'bash',
+            'phase': 'end',
+            'detail': 'ls /tmp/$index',
+          },
+        ),
+      );
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('bash ×3'), findsOneWidget);
+    expect(find.text('bash'), findsNothing);
+
+    await tester.tap(find.text('bash ×3'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('第 1 次'), findsOneWidget);
+    expect(find.textContaining('ls /tmp/0'), findsOneWidget);
+  });
 }

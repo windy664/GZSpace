@@ -1471,7 +1471,7 @@ class _BackendChip extends StatelessWidget {
   }
 }
 
-/// 工具调用：一行小胶囊，运行中转圈、完成后打勾。
+/// 工具调用：同名工具合并成一个小胶囊（`bash ×5`），点开看每次的详情。
 class _ToolChips extends StatelessWidget {
   const _ToolChips({required this.tools});
 
@@ -1480,48 +1480,153 @@ class _ToolChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final groups = <String, List<ToolCall>>{};
+    for (final tool in tools) {
+      groups.putIfAbsent(tool.name, () => []).add(tool);
+    }
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Wrap(
         spacing: 6,
         runSpacing: 6,
         children: [
-          for (final tool in tools)
-            Container(
-              padding: const EdgeInsets.fromLTRB(8, 4, 10, 4),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (tool.running)
-                    SizedBox.square(
-                      dimension: 11,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 1.4,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    )
-                  else
-                    Icon(
-                      Icons.check,
-                      size: 13,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  const SizedBox(width: 6),
-                  Text(
-                    tool.name,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          for (final entry in groups.entries)
+            _ToolChip(name: entry.key, calls: entry.value, theme: theme),
         ],
       ),
+    );
+  }
+}
+
+class _ToolChip extends StatelessWidget {
+  const _ToolChip({
+    required this.name,
+    required this.calls,
+    required this.theme,
+  });
+
+  final String name;
+  final List<ToolCall> calls;
+  final ThemeData theme;
+
+  bool get _running => calls.any((call) => call.running);
+
+  @override
+  Widget build(BuildContext context) {
+    final count = calls.length;
+    return Tooltip(
+      message: count > 1 ? '$name ×$count（点击看详情）' : '点击看调用详情',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => _showDetails(context),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(8, 4, 10, 4),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_running)
+                SizedBox.square(
+                  dimension: 11,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.4,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                )
+              else
+                Icon(
+                  Icons.check,
+                  size: 13,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              const SizedBox(width: 6),
+              Text(
+                count > 1 ? '$name ×$count' : name,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showDetails(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) {
+        final t = Theme.of(context);
+        return AlertDialog(
+          title: Text(calls.length > 1 ? '$name ×${calls.length}' : name),
+          content: SizedBox(
+            width: 460,
+            height: 320,
+            child: ListView.separated(
+              itemCount: calls.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (context, index) {
+                final call = calls[index];
+                return Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: t.colorScheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            call.running
+                                ? Icons.pending_outlined
+                                : Icons.check_circle_outline,
+                            size: 14,
+                            color: call.running
+                                ? t.colorScheme.primary
+                                : t.colorScheme.outline,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            call.running
+                                ? '第 ${index + 1} 次 · 运行中'
+                                : '第 ${index + 1} 次',
+                            style: t.textTheme.labelSmall?.copyWith(
+                              color: t.colorScheme.outline,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      SelectableText(
+                        (call.detail ?? '').trim().isEmpty
+                            ? '没有返回详情'
+                            : call.detail!,
+                        style: t.textTheme.bodySmall?.copyWith(
+                          height: 1.5,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('关闭'),
+            ),
+          ],
+        );
+      },
     );
   }
 }
