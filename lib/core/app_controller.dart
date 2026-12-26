@@ -895,7 +895,10 @@ class AppController extends ChangeNotifier {
     }
 
     try {
-      final key = 'ui:${DateTime.now().microsecondsSinceEpoch}';
+      // 前端聊天的会话键：Ru41 用它把多轮消息映射到同一个底座原生会话
+      // （pi-session，--fork 续接）。会话 id 由本地持久化，重启后仍是同一条。
+      final key =
+          'ui:conv:${conversation.id}:msg:${DateTime.now().microsecondsSinceEpoch}';
       final result = await transport.call('tasks.enqueue', {
         'key': key,
         'prompt': prompt,
