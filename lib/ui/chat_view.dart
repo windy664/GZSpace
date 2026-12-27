@@ -1477,6 +1477,9 @@ class _BackendChip extends StatelessWidget {
   }
 
   Future<void> _open(BuildContext context) async {
+    // 每次打开都重新拉一次，后端新增/切换模型后不用重启客户端。
+    await controller.loadBackends();
+    if (!context.mounted) return;
     final box = context.findRenderObject() as RenderBox?;
     final position = box == null
         ? Offset.zero

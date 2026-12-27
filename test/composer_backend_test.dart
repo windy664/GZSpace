@@ -120,4 +120,66 @@ void main() {
     expect(controller.selectedModel, 'polymas/polymas');
     expect(controller.activeModelLabel, 'polymas/polymas');
   });
+
+  testWidgets('打开模型菜单会重新拉取后端模型', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final transport = _Backends();
+    final controller = AppController(transport);
+    addTearDown(controller.dispose);
+    controller.conversations.add(
+      Conversation(id: 'c1', updatedAt: 1, turns: []),
+    );
+    controller.selectConversation('c1');
+    controller.backends = const [
+      BackendInfo(
+        id: 'pi',
+        name: 'pi',
+        model: 'old/model',
+        models: ['old/model'],
+      ),
+    ];
+    transport.payload = [
+      {
+        'id': 'pi',
+        'model': 'new/model',
+        'models': ['new/model'],
+      },
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ChatView(controller: controller)),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text('old/model').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('new/model'), findsNWidgets(2));
+    expect(find.text('old/model'), findsNothing);
+  });
+}
+
+class _Backends implements Ru41Transport {
+  List<dynamic> payload = const [];
+
+  @override
+  String get label => 'backends';
+  @override
+  Future<dynamic> call(String method, [Map<String, dynamic>? params]) async {
+    if (method == 'backends.list') return payload;
+    return null;
+  }
+
+  @override
+  Stream<TransportEvent> events({int? after}) => const Stream.empty();
+  @override
+  Stream<TransportEvent> taskStream(int taskId, {int after = 0}) =>
+      const Stream.empty();
+  @override
+  Future<void> dispose() async {}
 }

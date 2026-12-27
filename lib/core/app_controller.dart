@@ -766,10 +766,12 @@ class AppController extends ChangeNotifier {
     if (transport == null) return;
     try {
       final result = await transport.call('backends.list');
+      // null 表示该传输没有底座列表（FFI 瘦核心），保留现有数据。
+      if (result is! List) return;
       backends = _decodeList(result, BackendInfo.fromJson);
       notifyListeners();
     } catch (_) {
-      // 某些传输（FFI 瘦核心）没有底座列表，忽略即可。
+      // 拉取失败时保留上一次的列表，不清空。
     }
   }
 
