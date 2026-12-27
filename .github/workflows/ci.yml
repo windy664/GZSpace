@@ -11,6 +11,19 @@ on:
       - '**.md'
       - 'docs/**'
   workflow_dispatch:
+    inputs:
+      flutter_ref:
+        description: OHOS 工具链 tag（仅手动 run 时决定是否跑 OHOS）
+        required: false
+        default: 3.50.0+ohos-1.4.3
+      build_mode:
+        description: OHOS 构建模式 debug/release
+        required: false
+        default: release
+      with_ohos:
+        description: 手动运行时是否构建 OHOS HAP
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -137,3 +150,13 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build ios --release --no-codesign
+
+  # 手动触发 CI 时可选跑 OHOS（重复使用 ohos.yml，不复制步骤）。
+  ohos:
+    name: build ohos hap
+    if: github.event_name == 'workflow_dispatch' && inputs.with_ohos
+    uses: ./.github/workflows/ohos.yml
+    with:
+      flutter_ref: ${{ inputs.flutter_ref }}
+      build_mode: ${{ inputs.build_mode }}
+    secrets: inherit

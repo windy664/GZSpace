@@ -4,6 +4,16 @@ name: OHOS (experimental)
 # 流程：装 OHOS CLI 工具 + oh-flutter fork → 生成 ohos 工程 → 编 unsigned HAP →
 # 有签名 Secret 时用 hap-sign-tool 手动签名（绕过 DevEco 的 AGC 登录/密码加密）。
 on:
+  workflow_call:
+    inputs:
+      flutter_ref:
+        required: false
+        type: string
+        default: 3.50.0+ohos-1.4.3
+      build_mode:
+        required: false
+        type: string
+        default: release
   workflow_dispatch:
     inputs:
       flutter_ref:
