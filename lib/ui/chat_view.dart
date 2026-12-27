@@ -174,13 +174,14 @@ class _Header extends StatelessWidget {
     return SizedBox(
       height: 54,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(narrow ? 14 : 26, 0, narrow ? 8 : 20, 0),
+        padding: EdgeInsets.fromLTRB(narrow ? 14 : 26, 0, narrow ? 8 : 18, 0),
         child: Row(
           children: [
-            if (!narrow) ...[
+            // 侧栏还在时不需要这里再放一个收起按钮；收起后留一个展开入口。
+            if (!narrow && controller.sidebarCollapsed) ...[
               _GhostIcon(
                 icon: Icons.vertical_split_outlined,
-                tooltip: controller.sidebarCollapsed ? '展开侧栏' : '收起侧栏',
+                tooltip: '展开侧栏',
                 onTap: controller.toggleSidebar,
               ),
               const SizedBox(width: 8),
@@ -190,15 +191,38 @@ class _Header extends StatelessWidget {
                 controller.activeConversation?.displayTitle ?? '新对话',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(
+                style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            _WorkspaceSelector(
-              controller: controller,
-              maxWidth: narrow ? 64 : 110,
+            const Spacer(),
+            // 右上角靠右：工作区名称 + 权限 + 模型。
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.folder_outlined,
+                    size: 13,
+                    color: theme.colorScheme.outline,
+                  ),
+                  const SizedBox(width: 5),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: narrow ? 80 : 200),
+                    child: Text(
+                      controller.activeWorkspaceName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
             _AccessModeChip(controller: controller, maxWidth: narrow ? 64 : 92),
             _BackendChip(controller: controller, maxWidth: narrow ? 96 : 170),
@@ -281,42 +305,6 @@ class _HeaderSelectorState extends State<_HeaderSelector> {
         ),
       ),
     );
-  }
-}
-
-class _WorkspaceSelector extends StatelessWidget {
-  const _WorkspaceSelector({required this.controller, this.maxWidth = 110});
-
-  final AppController controller;
-  final double maxWidth;
-
-  @override
-  Widget build(BuildContext context) {
-    return Builder(
-      builder: (context) => _HeaderSelector(
-        icon: Icons.folder_outlined,
-        label: controller.activeWorkspaceName,
-        tooltip: '工作区',
-        maxWidth: maxWidth,
-        onTap: () => _open(context),
-      ),
-    );
-  }
-
-  Future<void> _open(BuildContext context) async {
-    final box = context.findRenderObject() as RenderBox?;
-    final position = box == null
-        ? Offset.zero
-        : box.localToGlobal(Offset(0, box.size.height + 4));
-    await showAppMenu(context, position, [
-      for (final item in controller.workspaces)
-        AppMenuEntry(
-          label: item.name,
-          icon: Icons.folder_outlined,
-          selected: controller.workspaceId == item.id,
-          onSelected: () => controller.selectWorkspace(item.id),
-        ),
-    ]);
   }
 }
 

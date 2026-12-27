@@ -22,12 +22,16 @@ class _Noop implements Ru41Transport {
   Future<void> dispose() async {}
 }
 
-Future<AppController> _pump(WidgetTester tester) async {
+Future<AppController> _pump(
+  WidgetTester tester, {
+  bool sidebarCollapsed = false,
+}) async {
   tester.view.physicalSize = const Size(1400, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final controller = AppController(_Noop());
   addTearDown(controller.dispose);
+  controller.sidebarCollapsed = sidebarCollapsed;
   controller.backends = const [
     BackendInfo(
       id: 'pi',
@@ -87,5 +91,21 @@ void main() {
     final after = tester.getSize(find.byKey(const ValueKey('composer'))).height;
 
     expect(after, greaterThan(before + 20));
+  });
+  testWidgets('侧栏可见时顶栏不再重复收起按钮，收起后才出现展开入口', (tester) async {
+    await _pump(tester);
+    expect(find.byTooltip('收起侧栏'), findsNothing);
+    expect(find.byTooltip('展开侧栏'), findsNothing);
+
+    await _pump(tester, sidebarCollapsed: true);
+    expect(find.byTooltip('展开侧栏'), findsOneWidget);
+  });
+
+  testWidgets('工作区名称只是展示，不弹下拉菜单', (tester) async {
+    await _pump(tester);
+    await tester.tap(find.text('默认'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('app-menu')), findsNothing);
   });
 }
