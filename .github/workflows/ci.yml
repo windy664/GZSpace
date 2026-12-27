@@ -160,6 +160,6 @@ jobs:
       (github.event_name == 'push' && github.ref == 'refs/heads/main')
     uses: ./.github/workflows/ohos.yml
     with:
-      flutter_ref: ${{ inputs.flutter_ref }}
-      build_mode: ${{ inputs.build_mode }}
+      flutter_ref: ${{ inputs.flutter_ref || '3.50.0+ohos-1.4.3' }}
+      build_mode: ${{ inputs.build_mode || 'release' }}
     secrets: inherit
