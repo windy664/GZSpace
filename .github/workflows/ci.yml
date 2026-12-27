@@ -154,6 +154,7 @@ jobs:
   # 手动触发 CI 时可选跑 OHOS（重复使用 ohos.yml，不复制步骤）。
   ohos:
     name: build ohos hap
+    needs: analyze
     if: github.event_name == 'workflow_dispatch' && inputs.with_ohos
     uses: ./.github/workflows/ohos.yml
     with:
