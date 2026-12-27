@@ -4,8 +4,28 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:gzspace/core/app_controller.dart';
 import 'package:gzspace/core/local_store.dart';
+import 'package:gzspace/core/messages_disk_cache.dart';
+import 'package:gzspace/core/messages_models.dart';
 import 'package:gzspace/core/transport.dart';
 import 'package:gzspace/ui/social/messages_page.dart';
+
+class _MemCache extends MessagesDiskCache {
+  _MemCache(this.snapshot);
+
+  final MessagesCacheSnapshot snapshot;
+
+  @override
+  Future<MessagesCacheSnapshot?> load() async => snapshot;
+
+  @override
+  void scheduleSave(MessagesCacheSnapshot snapshot) {}
+
+  @override
+  Future<void> saveNow(MessagesCacheSnapshot snapshot) async {}
+
+  @override
+  void dispose() {}
+}
 
 class _Messages implements Ru41Transport {
   _Messages({this.allowAddMembers = false});
@@ -299,6 +319,62 @@ void main() {
     await tester.pump(const Duration(milliseconds: 800));
     expect(find.text('测试群'), findsWidgets);
     expect(find.text('智慧树群'), findsNothing);
+  });
+
+  testWidgets('某平台接口失败时保留该平台的缓存会话', (tester) async {
+    tester.view.physicalSize = const Size(1300, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final transport = _Messages()..failZhihuishuConversations = true;
+    final controller = AppController(transport);
+    addTearDown(controller.dispose);
+    const snapshot = MessagesCacheSnapshot(
+      platforms: [
+        MessagePlatform(
+          id: 'chaoxing',
+          name: '学习通',
+          capabilities: MessageCapabilities(),
+        ),
+        MessagePlatform(
+          id: 'zhihuishu',
+          name: '智慧树',
+          capabilities: MessageCapabilities(),
+        ),
+      ],
+      conversations: [
+        MessageConversation(
+          platform: 'chaoxing',
+          id: 'c1',
+          name: '测试群',
+          kind: 'group',
+        ),
+        MessageConversation(
+          platform: 'zhihuishu',
+          id: 'z1',
+          name: '智慧树缓存群',
+          kind: 'group',
+        ),
+      ],
+      histories: {},
+      members: {},
+      previews: {},
+      previewAtsMs: {},
+      hasMore: {},
+      nextBeforeIds: {},
+      selfIds: {},
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MessagesPage(
+          controller: controller,
+          diskCache: _MemCache(snapshot),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.text('智慧树缓存群'), findsWidgets);
   });
 
   testWidgets('按最新消息时间排序：测试群在智慧树群之上', (tester) async {

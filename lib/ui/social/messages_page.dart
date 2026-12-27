@@ -312,8 +312,8 @@ class _MessagesPageState extends State<MessagesPage> {
       });
     }
     try {
-      // 按平台单独拉：一个平台 500 不能让整表变空。
-      final list = <MessageConversation>[];
+      // 按平台单独拉：一个平台 500 只影响它自己，已缓存的会话保留。
+      final perPlatform = <String, List<MessageConversation>>{};
       final errors = <String>[];
       await Future.wait([
         for (final platform in _platforms)
@@ -322,31 +322,40 @@ class _MessagesPageState extends State<MessagesPage> {
               final raw = await transport.call('messages.conversations', {
                 'platform': platform.id,
               });
-              for (final item in (raw as List?) ?? const []) {
-                if (item is! Map) continue;
-                final conv = MessageConversation.fromJson(
-                  Map<String, dynamic>.from(item),
-                );
-                list.add(
-                  conv.platform.isEmpty
-                      ? MessageConversation(
-                          platform: platform.id,
-                          id: conv.id,
-                          nativeId: conv.nativeId,
-                          name: conv.name,
-                          avatar: conv.avatar,
-                          kind: conv.kind,
-                          memberCount: conv.memberCount,
-                          disabled: conv.disabled,
-                        )
-                      : conv,
-                );
-              }
+              perPlatform[platform.id] = [
+                for (final item in (raw as List?) ?? const [])
+                  if (item is Map)
+                    () {
+                      final conv = MessageConversation.fromJson(
+                        Map<String, dynamic>.from(item),
+                      );
+                      return conv.platform.isEmpty
+                          ? MessageConversation(
+                              platform: platform.id,
+                              id: conv.id,
+                              nativeId: conv.nativeId,
+                              name: conv.name,
+                              avatar: conv.avatar,
+                              kind: conv.kind,
+                              memberCount: conv.memberCount,
+                              disabled: conv.disabled,
+                            )
+                          : conv;
+                    }(),
+              ];
             } on TransportException catch (error) {
               errors.add('${platform.name}: ${_describe(error)}');
+              // 平台失败：沿用缓存里该平台的会话，不清空。
+              perPlatform[platform.id] = [
+                for (final conv in _conversations)
+                  if (conv.platform == platform.id) conv,
+              ];
             }
           }(),
       ]);
+      final list = [
+        for (final platform in _platforms) ...?perPlatform[platform.id],
+      ];
       if (!mounted) return;
       if (list.isEmpty) {
         if (errors.isNotEmpty) {
