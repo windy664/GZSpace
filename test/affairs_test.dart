@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -61,6 +63,47 @@ class _LiveAffairs implements Ru41Transport {
         'expires_at': 1798180000,
       };
     }
+    return const {};
+  }
+
+  @override
+  Stream<TransportEvent> events({int? after}) => const Stream.empty();
+  @override
+  Stream<TransportEvent> taskStream(int taskId, {int after = 0}) =>
+      const Stream.empty();
+  @override
+  Future<void> dispose() async {}
+}
+
+class _SlowForm implements Ru41Transport {
+  final form = Completer<dynamic>();
+
+  @override
+  String get label => 'slow';
+  @override
+  Future<dynamic> call(String method, [Map<String, dynamic>? params]) async {
+    if (method == 'affairs.tabs') {
+      return [
+        {'id': 'bsdt', 'name': '办事大厅'},
+      ];
+    }
+    if (method == 'affairs.list') {
+      return {
+        'total': 1,
+        'items': [
+          {
+            'id': 'slow-1',
+            'name': '慢表单',
+            'department': '学生处',
+            'tab': 'bsdt',
+            'kind': 'form',
+            'heat': 1,
+            'collected': false,
+          },
+        ],
+      };
+    }
+    if (method == 'affairs.form') return form.future;
     return const {};
   }
 
@@ -155,6 +198,37 @@ void main() {
       ),
       isTrue,
     );
+  });
+
+  testWidgets('表单加载中显示转圈缓冲，加载完再进表单', (tester) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final transport = _SlowForm();
+    final controller = AppController(transport);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: AffairsPage(controller: controller)),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text('慢表单'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('打开'));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('affairs-launching')), findsOneWidget);
+    expect(find.text('正在加载表单…'), findsOneWidget);
+
+    transport.form.complete({
+      'title': '表单已就绪',
+      'fields': [
+        {'key': 'a', 'label': '甲', 'type': 'text'},
+      ],
+    });
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('affairs-launching')), findsNothing);
+    expect(find.text('表单已就绪'), findsOneWidget);
   });
 
   testWidgets('点表单卡片说明传导链', (tester) async {

@@ -53,6 +53,7 @@ class _AffairsPageState extends State<AffairsPage> {
   bool _live = false;
   String? _notice;
   bool _launching = false;
+  String _launchLabel = '正在加载…';
   bool _loadingTab = false;
 
   /// 每个页签的卡片缓存（按后端 tab 过滤，保证计数与后端一致）。
@@ -244,104 +245,124 @@ class _AffairsPageState extends State<AffairsPage> {
           const SizedBox(width: 4),
         ],
       ),
-      body: Column(
+      body: Stack(
         children: [
-          if (_loadingTab) const LinearProgressIndicator(minHeight: 2),
-          if (_notice != null)
-            Container(
-              width: double.infinity,
-              color: theme.colorScheme.secondaryContainer,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Text(
-                _notice!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSecondaryContainer,
+          Column(
+            children: [
+              if (_loadingTab) const LinearProgressIndicator(minHeight: 2),
+              if (_notice != null)
+                Container(
+                  width: double.infinity,
+                  color: theme.colorScheme.secondaryContainer,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: Text(
+                    _notice!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSecondaryContainer,
+                    ),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        onChanged: (value) => setState(() => _query = value),
+                        style: theme.textTheme.bodyMedium,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: '搜索事项、部门…',
+                          hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.outline,
+                          ),
+                          prefixIcon: Icon(
+                            Icons.search,
+                            size: 18,
+                            color: theme.colorScheme.outline,
+                          ),
+                          filled: true,
+                          fillColor: theme.colorScheme.surfaceContainerHigh,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 10,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    onChanged: (value) => setState(() => _query = value),
-                    style: theme.textTheme.bodyMedium,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: '搜索事项、部门…',
-                      hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.outline,
-                      ),
-                      prefixIcon: Icon(
-                        Icons.search,
-                        size: 18,
-                        color: theme.colorScheme.outline,
-                      ),
-                      filled: true,
-                      fillColor: theme.colorScheme.surfaceContainerHigh,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
+              SizedBox(
+                height: 44,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 6,
                   ),
+                  children: [
+                    for (final tab in [
+                      (id: 'all', name: '全部'),
+                      for (final item in _tabs) (id: item.id, name: item.name),
+                    ]) ...[
+                      _TabChip(
+                        label: tab.name,
+                        count: _live
+                            ? (_totals[tab.id] ?? 0)
+                            : tab.id == 'all'
+                            ? _cards.length
+                            : _cards.where((card) => card.tab == tab.id).length,
+                        selected: _tab == tab.id,
+                        onTap: () => _selectTab(tab.id),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                  ],
                 ),
-              ],
-            ),
-          ),
-          SizedBox(
-            height: 44,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-              children: [
-                for (final tab in [
-                  (id: 'all', name: '全部'),
-                  for (final item in _tabs) (id: item.id, name: item.name),
-                ]) ...[
-                  _TabChip(
-                    label: tab.name,
-                    count: _live
-                        ? (_totals[tab.id] ?? 0)
-                        : tab.id == 'all'
-                        ? _cards.length
-                        : _cards.where((card) => card.tab == tab.id).length,
-                    selected: _tab == tab.id,
-                    onTap: () => _selectTab(tab.id),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-              ],
-            ),
-          ),
-          Expanded(
-            child: cards.isEmpty
-                ? Center(
-                    child: Text(
-                      '没有匹配的事项',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  )
-                : GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 320,
-                          mainAxisExtent: 96,
-                          crossAxisSpacing: 10,
-                          mainAxisSpacing: 10,
+              ),
+              Expanded(
+                child: cards.isEmpty
+                    ? Center(
+                        child: Text(
+                          '没有匹配的事项',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                    itemCount: cards.length,
-                    itemBuilder: (context, index) => _AffairTile(
-                      card: cards[index],
-                      onTap: () => _open(cards[index]),
-                    ),
-                  ),
+                      )
+                    : GridView.builder(
+                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
+                        gridDelegate:
+                            const SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 320,
+                              mainAxisExtent: 96,
+                              crossAxisSpacing: 10,
+                              mainAxisSpacing: 10,
+                            ),
+                        itemCount: cards.length,
+                        itemBuilder: (context, index) => _AffairTile(
+                          card: cards[index],
+                          onTap: () => _open(cards[index]),
+                        ),
+                      ),
+              ),
+            ],
           ),
+          if (_launching) ...[
+            const Positioned.fill(
+              child: ModalBarrier(dismissible: false, color: Color(0x33000000)),
+            ),
+            Positioned.fill(
+              child: Center(child: _LaunchOverlay(label: _launchLabel)),
+            ),
+          ],
         ],
       ),
     );
@@ -357,6 +378,7 @@ class _AffairsPageState extends State<AffairsPage> {
         _toast('未连接后端');
         return;
       }
+      _launchLabel = '正在加载表单…';
       setState(() => _launching = true);
       try {
         final raw = await transport.call('affairs.form', {'id': card.id});
@@ -403,6 +425,7 @@ class _AffairsPageState extends State<AffairsPage> {
   /// 换失败就退回卡片自带的原链接（可能需要用户已登录浏览器/WebView）。
   Future<void> _webLaunch(AffairCard card) async {
     if (_launching) return;
+    _launchLabel = '正在准备入口…';
     setState(() => _launching = true);
     final transport = widget.controller.transport;
     Uri? start;
@@ -506,6 +529,42 @@ class _AffairsPageState extends State<AffairsPage> {
             child: Text(_launching ? '准备中…' : '打开'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _LaunchOverlay extends StatelessWidget {
+  const _LaunchOverlay({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      key: const ValueKey('affairs-launching'),
+      color: theme.colorScheme.surface,
+      elevation: 6,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox.square(
+              dimension: 26,
+              child: CircularProgressIndicator(strokeWidth: 2.4),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              label,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
