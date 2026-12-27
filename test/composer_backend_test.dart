@@ -59,4 +59,43 @@ void main() {
     expect(controller.activeBackend, 'pi');
     expect(controller.activeModelLabel, 'intern/Sage-S2.1-Flash');
   });
+
+  testWidgets('底座上报 models 时逐个列出并记住选择', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final controller = AppController(_Noop());
+    addTearDown(controller.dispose);
+    controller.conversations.add(
+      Conversation(id: 'c1', updatedAt: 1, turns: []),
+    );
+    controller.selectConversation('c1');
+    controller.backends = const [
+      BackendInfo(
+        id: 'pi',
+        name: 'pi',
+        model: 'intern/Sage-S2.1-Flash',
+        models: ['intern/Sage-S2.1-Flash', 'polymas/polymas'],
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ChatView(controller: controller)),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(controller.activeModelLabel, 'intern/Sage-S2.1-Flash');
+    await tester.tap(find.text('intern/Sage-S2.1-Flash').first);
+    await tester.pumpAndSettle();
+    expect(find.text('polymas/polymas'), findsOneWidget);
+
+    await tester.tap(find.text('polymas/polymas'));
+    await tester.pumpAndSettle();
+    expect(controller.selectedBackend, 'pi');
+    expect(controller.selectedModel, 'polymas/polymas');
+    expect(controller.activeModelLabel, 'polymas/polymas');
+  });
 }

@@ -91,6 +91,7 @@ class BackendInfo {
     required this.id,
     required this.name,
     this.model,
+    this.models = const [],
     this.description,
     this.supportsResume = false,
     this.supportsAccessModes = false,
@@ -106,6 +107,9 @@ class BackendInfo {
 
   /// 该底座实际使用的模型（可能为空，空时展示 id）。
   final String? model;
+
+  /// 该底座可选模型（`/backends[].models`）；为空表示只能用它默认模型。
+  final List<String> models;
   final String? description;
   final bool supportsResume;
 
@@ -128,6 +132,7 @@ class BackendInfo {
     id: json['id'] as String? ?? '',
     name: json['name'] as String? ?? json['id'] as String? ?? '',
     model: json['model'] as String?,
+    models: (json['models'] as List?)?.whereType<String>().toList() ?? const [],
     description: json['description'] as String?,
     supportsResume: json['supports_resume'] as bool? ?? false,
     supportsAccessModes: json['supports_access_modes'] as bool? ?? false,

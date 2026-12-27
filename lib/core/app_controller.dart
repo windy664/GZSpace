@@ -79,6 +79,9 @@ class AppController extends ChangeNotifier {
   /// 用户选定的底座；空表示用后端默认。
   String? selectedBackend;
 
+  /// 用户选定的模型 id（来自 `/backends[].models`）；空表示该底座默认模型。
+  String? selectedModel;
+
   String? get activeBackend {
     if (selectedBackend != null && selectedBackend!.isNotEmpty) {
       return selectedBackend;
@@ -93,8 +96,10 @@ class AppController extends ChangeNotifier {
     return backends.isEmpty ? null : backends.first.id;
   }
 
-  /// 界面上展示的模型名：优先底座上报的 model，其次 id。
+  /// 界面上展示的模型名：优先用户选的模型，其次底座默认 model，最后 id。
   String? get activeModelLabel {
+    final selected = selectedModel?.trim();
+    if (selected != null && selected.isNotEmpty) return selected;
     final id = activeBackend;
     if (id == null) return null;
     for (final item in backends) {
@@ -357,6 +362,8 @@ class AppController extends ChangeNotifier {
       };
       themeModeNotifier.value = themeMode;
       selectedAccessMode = ui.accessModeId.isEmpty ? null : ui.accessModeId;
+      selectedBackend = ui.backendId.isEmpty ? null : ui.backendId;
+      selectedModel = ui.modelId.isEmpty ? null : ui.modelId;
       accessMode = switch (ui.accessMode) {
         'plan' => AccessMode.plan,
         'confirm' => AccessMode.confirm,
@@ -383,6 +390,8 @@ class AppController extends ChangeNotifier {
         workspaceId: workspaceId,
         workspaces: workspaces,
         accessModeId: selectedAccessMode ?? '',
+        backendId: selectedBackend ?? '',
+        modelId: selectedModel ?? '',
         accessMode: switch (accessMode) {
           AccessMode.plan => 'plan',
           AccessMode.confirm => 'confirm',
@@ -760,8 +769,10 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  void selectBackend(String? id) {
+  void selectBackend(String? id, {String? model}) {
     selectedBackend = id;
+    selectedModel = model;
+    _persistUi();
     notifyListeners();
   }
 
@@ -865,6 +876,8 @@ class AppController extends ChangeNotifier {
         'key': key,
         'prompt': prompt,
         'backend': backend ?? selectedBackend,
+        if (selectedModel != null && selectedModel!.isNotEmpty)
+          'model': selectedModel,
         if (selectedAccessMode != null) 'access_mode': selectedAccessMode,
       });
       final task = result is Map<String, dynamic>
@@ -945,6 +958,8 @@ class AppController extends ChangeNotifier {
         'key': key,
         'prompt': prompt,
         'backend': selectedBackend,
+        if (selectedModel != null && selectedModel!.isNotEmpty)
+          'model': selectedModel,
         if (selectedAccessMode != null) 'access_mode': selectedAccessMode,
       });
       if (result is Map<String, dynamic>) {

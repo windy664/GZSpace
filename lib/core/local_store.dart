@@ -225,6 +225,8 @@ class UiState {
     this.themeMode = 'system',
     this.accessMode = 'auto',
     this.accessModeId = '',
+    this.backendId = '',
+    this.modelId = '',
   });
 
   final double sidebarWidth;
@@ -241,6 +243,10 @@ class UiState {
   /// 当前选择的原生权限项 id（Codex：read_only/workspace_write/full_access）。
   final String accessModeId;
 
+  /// 当前选择的底座 id / 模型 id（空表示默认）。
+  final String backendId;
+  final String modelId;
+
   Map<String, dynamic> toJson() => {
     'sidebar_width': sidebarWidth,
     'sidebar_collapsed': sidebarCollapsed,
@@ -248,6 +254,8 @@ class UiState {
     'theme_mode': themeMode,
     'access_mode': accessMode,
     'access_mode_id': accessModeId,
+    'backend_id': backendId,
+    'model_id': modelId,
     'workspaces': workspaces.map((item) => item.toJson()).toList(),
   };
 
@@ -258,6 +266,8 @@ class UiState {
     themeMode: json['theme_mode'] as String? ?? 'system',
     accessMode: json['access_mode'] as String? ?? 'auto',
     accessModeId: json['access_mode_id'] as String? ?? '',
+    backendId: json['backend_id'] as String? ?? '',
+    modelId: json['model_id'] as String? ?? '',
     workspaces:
         (json['workspaces'] as List?)
             ?.whereType<Map<String, dynamic>>()

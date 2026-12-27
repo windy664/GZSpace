@@ -1481,21 +1481,43 @@ class _BackendChip extends StatelessWidget {
     final position = box == null
         ? Offset.zero
         : box.localToGlobal(Offset(0, box.size.height + 4));
-    await showAppMenu(context, position, [
+    final entries = <AppMenuEntry>[
       AppMenuEntry(
         label: '默认',
         icon: Icons.auto_awesome_outlined,
-        selected: controller.selectedBackend == null,
+        selected:
+            controller.selectedBackend == null &&
+            (controller.selectedModel == null ||
+                controller.selectedModel!.isEmpty),
         onSelected: () => controller.selectBackend(null),
       ),
-      for (final item in controller.backends)
-        AppMenuEntry(
-          label: item.label,
-          shortcut: item.id,
-          selected: controller.selectedBackend == item.id,
-          onSelected: () => controller.selectBackend(item.id),
-        ),
-    ]);
+    ];
+    for (final item in controller.backends) {
+      if (item.models.isEmpty) {
+        entries.add(
+          AppMenuEntry(
+            label: item.label,
+            shortcut: item.id,
+            selected: controller.selectedBackend == item.id,
+            onSelected: () => controller.selectBackend(item.id),
+          ),
+        );
+        continue;
+      }
+      for (final model in item.models) {
+        entries.add(
+          AppMenuEntry(
+            label: model,
+            shortcut: item.id,
+            selected:
+                controller.selectedBackend == item.id &&
+                controller.selectedModel == model,
+            onSelected: () => controller.selectBackend(item.id, model: model),
+          ),
+        );
+      }
+    }
+    await showAppMenu(context, position, entries);
   }
 }
 
