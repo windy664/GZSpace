@@ -55,8 +55,19 @@ jobs:
       - name: clone Flutter OH fork
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "${{ inputs.flutter_ref }}" \
-            https://gitcode.com/oh-flutter/flutter_flutter.git "$HOME/flutter-ohos"
+          git config --global http.postBuffer 524288000
+          ok=0
+          for i in 1 2 3; do
+            rm -rf "$HOME/flutter-ohos"
+            if git clone --depth 1 --single-branch --branch "${{ inputs.flutter_ref }}" \
+              https://gitcode.com/oh-flutter/flutter_flutter.git "$HOME/flutter-ohos"; then
+              ok=1
+              break
+            fi
+            echo "clone failed, retry $i"
+            sleep 5
+          done
+          [ "$ok" = "1" ] || { echo "clone failed after retries"; exit 1; }
           "$HOME/flutter-ohos/bin/flutter" --version
 
       - name: configure env
