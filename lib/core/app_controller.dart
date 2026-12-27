@@ -144,7 +144,7 @@ class AppController extends ChangeNotifier {
 
   /// 工作区（Codex 的 Project）。默认工作区始终存在。
   List<Workspace> workspaces = [const Workspace(id: 'default', name: '默认')];
-  String workspaceId = '';
+  String workspaceId = 'default';
 
   /// 某个工作区下的会话（默认工作区包含空串历史数据）。
   List<Conversation> conversationsIn(String id) {
@@ -376,9 +376,9 @@ class AppController extends ChangeNotifier {
     if (workspaces.isEmpty) {
       workspaces = [const Workspace(id: 'default', name: '默认')];
     }
-    if (workspaceId.isNotEmpty &&
+    if (workspaceId.isEmpty ||
         !workspaces.any((item) => item.id == workspaceId)) {
-      workspaceId = '';
+      workspaceId = 'default';
     }
   }
 
@@ -496,17 +496,33 @@ class AppController extends ChangeNotifier {
   }
 
   void selectWorkspace(String id) {
-    workspaceId = workspaceId == id ? '' : id;
+    workspaceId = id;
     _persistUi();
     notifyListeners();
   }
 
-  void addWorkspace(String name) {
+  /// 新建工作区并切过去；名称为空时自动编号，返回新 id。
+  String addWorkspace(String name) {
     final trimmed = name.trim();
-    if (trimmed.isEmpty) return;
-    workspaces = [...workspaces, Workspace(id: _newId(), name: trimmed)];
+    final id = _newId();
+    workspaces = [
+      ...workspaces,
+      Workspace(id: id, name: trimmed.isEmpty ? _nextWorkspaceName() : trimmed),
+    ];
+    workspaceId = id;
     _persistUi();
     notifyListeners();
+    return id;
+  }
+
+  String _nextWorkspaceName() {
+    const base = '新工作区';
+    if (!workspaces.any((item) => item.name == base)) return base;
+    var index = 2;
+    while (workspaces.any((item) => item.name == '$base $index')) {
+      index++;
+    }
+    return '$base $index';
   }
 
   String _newId() =>
@@ -581,7 +597,7 @@ class AppController extends ChangeNotifier {
     for (final item in conversations) {
       if (item.workspaceId == id) item.workspaceId = 'default';
     }
-    if (workspaceId == id) workspaceId = '';
+    if (workspaceId == id) workspaceId = 'default';
     _store.saveConversations(conversations);
     _persistUi();
     notifyListeners();

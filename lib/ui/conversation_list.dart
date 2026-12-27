@@ -18,6 +18,9 @@ class ConversationList extends StatefulWidget {
 class _ConversationListState extends State<ConversationList> {
   bool _searching = false;
   String _query = '';
+  bool _workspacesCollapsed = false;
+  final _collapsed = <String>{};
+  String? _editWorkspaceId;
   final _search = TextEditingController();
 
   @override
@@ -45,7 +48,9 @@ class _ConversationListState extends State<ConversationList> {
           .toList();
       sections.add((workspace: workspace, items: items));
     }
-    final total = sections.fold<int>(0, (sum, item) => sum + item.items.length);
+    final searching = query.isNotEmpty;
+    final groupCollapsed = _workspacesCollapsed && !searching;
+    final hasMatches = sections.any((section) => section.items.isNotEmpty);
 
     return Container(
       color: theme.colorScheme.surfaceContainerLow,
@@ -121,79 +126,136 @@ class _ConversationListState extends State<ConversationList> {
               ),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
-            child: _ActionTile(
-              icon: Icons.edit_outlined,
-              label: '新对话',
-              onTap: controller.newConversation,
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+            child: Column(
+              children: [
+                _ActionTile(
+                  icon: Icons.edit_outlined,
+                  label: '新对话',
+                  onTap: controller.newConversation,
+                ),
+                _ActionTile(
+                  icon: Icons.schedule_outlined,
+                  label: '自动化',
+                  trailing: '即将上线',
+                  onTap: () => _toast('自动化功能准备中'),
+                ),
+                _ActionTile(
+                  icon: Icons.widgets_outlined,
+                  label: '插件市场',
+                  trailing: '即将上线',
+                  onTap: () => _toast('插件市场准备中'),
+                ),
+              ],
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
-            child: _ActionTile(
-              icon: Icons.layers_outlined,
-              label: '全部工作区',
-              trailing: '$total',
-              selected: controller.workspaceId.isEmpty,
-              onTap: () => controller.selectWorkspace(''),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            child: Divider(
+              height: 1,
+              thickness: 0.6,
+              color: theme.colorScheme.outlineVariant,
             ),
+          ),
+          _WorkspaceGroupHeader(
+            collapsed: _workspacesCollapsed,
+            onToggle: () =>
+                setState(() => _workspacesCollapsed = !_workspacesCollapsed),
+            onAdd: _addWorkspace,
           ),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.only(bottom: 8),
               children: [
-                for (final section in sections)
-                  if (controller.workspaceId.isEmpty ||
-                      controller.workspaceId == section.workspace.id)
-                    _WorkspaceSection(
-                      workspace: section.workspace,
-                      conversations: section.items,
-                      selected: controller.workspaceId == section.workspace.id,
-                      active: active,
-                      onSelectWorkspace: () =>
-                          controller.selectWorkspace(section.workspace.id),
-                      onSelectConversation: (id) =>
-                          controller.selectConversation(id),
-                      onRenameWorkspace: section.workspace.id == 'default'
-                          ? null
-                          : () => _renameWorkspace(
-                              context,
-                              controller,
-                              section.workspace,
-                            ),
-                      onDeleteWorkspace: section.workspace.id == 'default'
-                          ? null
-                          : () => _deleteWorkspace(
-                              context,
-                              controller,
-                              section.workspace,
-                            ),
-                      onRenameConversation: (conversation) =>
-                          _renameConversation(
-                            context,
-                            controller,
-                            conversation,
-                          ),
-                      onTogglePin: (id) => controller.togglePin(id),
-                      onMove: (id, delta) =>
-                          controller.moveConversation(id, delta),
-                      onDeleteConversation: (id) =>
-                          controller.deleteConversation(id),
-                      onReorder: (ids, oldIndex, newIndex) =>
-                          controller.reorderConversations(
-                            ids,
-                            oldIndex,
-                            newIndex,
-                            adjusted: true,
-                          ),
-                    ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
-                  child: _ActionTile(
-                    icon: Icons.create_new_folder_outlined,
-                    label: '新建工作区',
-                    onTap: () => _addWorkspace(context, controller),
-                  ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: groupCollapsed
+                      ? const SizedBox(width: double.infinity)
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final section in sections)
+                              _WorkspaceSection(
+                                key: ValueKey(section.workspace.id),
+                                workspace: section.workspace,
+                                conversations: section.items,
+                                selected:
+                                    controller.workspaceId ==
+                                    section.workspace.id,
+                                collapsed:
+                                    !searching &&
+                                    _collapsed.contains(section.workspace.id),
+                                filtering: searching,
+                                autoEdit:
+                                    _editWorkspaceId == section.workspace.id,
+                                active: active,
+                                onSelectWorkspace: () => controller
+                                    .selectWorkspace(section.workspace.id),
+                                onToggleCollapse: () => setState(() {
+                                  final id = section.workspace.id;
+                                  if (!_collapsed.remove(id)) {
+                                    _collapsed.add(id);
+                                  }
+                                }),
+                                onAutoEditHandled: () {
+                                  if (_editWorkspaceId ==
+                                      section.workspace.id) {
+                                    setState(() => _editWorkspaceId = null);
+                                  }
+                                },
+                                onSelectConversation: (id) =>
+                                    controller.selectConversation(id),
+                                onRenameWorkspace: (name) =>
+                                    controller.renameWorkspace(
+                                      section.workspace.id,
+                                      name,
+                                    ),
+                                onRenameConversation: (conversation) =>
+                                    _renameConversation(
+                                      context,
+                                      controller,
+                                      conversation,
+                                    ),
+                                onTogglePin: (id) => controller.togglePin(id),
+                                onMove: (id, delta) =>
+                                    controller.moveConversation(id, delta),
+                                onDeleteConversation: (id) =>
+                                    controller.deleteConversation(id),
+                                onDeleteWorkspace:
+                                    section.workspace.id == 'default'
+                                    ? null
+                                    : () => _deleteWorkspace(
+                                        context,
+                                        controller,
+                                        section.workspace,
+                                      ),
+                                onReorder: (ids, oldIndex, newIndex) =>
+                                    controller.reorderConversations(
+                                      ids,
+                                      oldIndex,
+                                      newIndex,
+                                      adjusted: true,
+                                    ),
+                              ),
+                            if (searching && !hasMatches)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  18,
+                                  18,
+                                  18,
+                                  8,
+                                ),
+                                child: Text(
+                                  '没有匹配的会话',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.outline,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                 ),
               ],
             ),
@@ -201,6 +263,21 @@ class _ConversationListState extends State<ConversationList> {
         ],
       ),
     );
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _addWorkspace() {
+    final id = widget.controller.addWorkspace('');
+    setState(() {
+      _workspacesCollapsed = false;
+      _collapsed.remove(id);
+      _editWorkspaceId = id;
+    });
   }
 }
 
@@ -237,14 +314,12 @@ class _ActionTile extends StatefulWidget {
     required this.label,
     required this.onTap,
     this.trailing,
-    this.selected = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final String? trailing;
-  final bool selected;
 
   @override
   State<_ActionTile> createState() => _ActionTileState();
@@ -266,9 +341,7 @@ class _ActionTileState extends State<_ActionTile> {
           duration: const Duration(milliseconds: 120),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
           decoration: BoxDecoration(
-            color: widget.selected
-                ? theme.colorScheme.surfaceContainerHigh
-                : _hover
+            color: _hover
                 ? theme.colorScheme.surfaceContainerHigh
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(9),
@@ -501,27 +574,6 @@ class _RowState extends State<_Row> {
   }
 }
 
-Future<void> _addWorkspace(
-  BuildContext context,
-  AppController controller,
-) async {
-  final name = await _promptName(context, title: '新建工作区');
-  if (name != null) controller.addWorkspace(name);
-}
-
-Future<void> _renameWorkspace(
-  BuildContext context,
-  AppController controller,
-  Workspace workspace,
-) async {
-  final name = await _promptName(
-    context,
-    title: '重命名工作区',
-    initial: workspace.name,
-  );
-  if (name != null) controller.renameWorkspace(workspace.id, name);
-}
-
 Future<void> _deleteWorkspace(
   BuildContext context,
   AppController controller,
@@ -595,62 +647,203 @@ Future<String?> _promptName(
   return ok == true && value.isNotEmpty ? value : null;
 }
 
-/// 一个工作区分组：标题（文件夹 + 名称 + 数量）+ 其下的会话。
-class _WorkspaceSection extends StatelessWidget {
+/// 工作区标题栏：折叠箭头 + 名称 + 新建工作区。
+class _WorkspaceGroupHeader extends StatelessWidget {
+  const _WorkspaceGroupHeader({
+    required this.collapsed,
+    required this.onToggle,
+    required this.onAdd,
+  });
+
+  final bool collapsed;
+  final VoidCallback onToggle;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 2, 8, 2),
+      padding: const EdgeInsets.only(left: 2, right: 2),
+      child: Row(
+        children: [
+          InkWell(
+            key: const ValueKey('workspace-group-toggle'),
+            borderRadius: BorderRadius.circular(7),
+            onTap: onToggle,
+            child: Padding(
+              padding: const EdgeInsets.all(5),
+              child: AnimatedRotation(
+                turns: collapsed ? -0.25 : 0,
+                duration: const Duration(milliseconds: 160),
+                curve: Curves.easeOutCubic,
+                child: Icon(
+                  Icons.keyboard_arrow_down,
+                  size: 17,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 2),
+          Expanded(
+            child: GestureDetector(
+              onTap: onToggle,
+              behavior: HitTestBehavior.opaque,
+              child: Text(
+                '工作区',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          _MiniIcon(icon: Icons.add, tooltip: '新建工作区', onTap: onAdd),
+        ],
+      ),
+    );
+  }
+}
+
+/// 一个工作区分组：可折叠标题 + 其下的会话。
+class _WorkspaceSection extends StatefulWidget {
   const _WorkspaceSection({
+    super.key,
     required this.workspace,
     required this.conversations,
     required this.selected,
+    required this.collapsed,
+    required this.filtering,
+    required this.autoEdit,
     required this.active,
     required this.onSelectWorkspace,
+    required this.onToggleCollapse,
+    required this.onAutoEditHandled,
     required this.onSelectConversation,
+    required this.onRenameWorkspace,
     required this.onRenameConversation,
     required this.onTogglePin,
     required this.onMove,
     required this.onDeleteConversation,
     required this.onReorder,
-    this.onRenameWorkspace,
     this.onDeleteWorkspace,
   });
 
   final Workspace workspace;
   final List<Conversation> conversations;
   final bool selected;
+  final bool collapsed;
+  final bool filtering;
+  final bool autoEdit;
   final Conversation? active;
   final VoidCallback onSelectWorkspace;
+  final VoidCallback onToggleCollapse;
+  final VoidCallback onAutoEditHandled;
   final void Function(String id) onSelectConversation;
+  final void Function(String name) onRenameWorkspace;
   final void Function(Conversation conversation) onRenameConversation;
   final void Function(String id) onTogglePin;
   final void Function(String id, int delta) onMove;
   final void Function(String id) onDeleteConversation;
   final void Function(List<String> ids, int oldIndex, int newIndex) onReorder;
-  final VoidCallback? onRenameWorkspace;
   final VoidCallback? onDeleteWorkspace;
+
+  @override
+  State<_WorkspaceSection> createState() => _WorkspaceSectionState();
+}
+
+class _WorkspaceSectionState extends State<_WorkspaceSection> {
+  late final TextEditingController _name;
+  late final FocusNode _focus;
+  bool _editing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController(text: widget.workspace.name);
+    _focus = FocusNode()..addListener(_onFocusChanged);
+    if (widget.autoEdit) _scheduleEdit();
+  }
+
+  @override
+  void didUpdateWidget(covariant _WorkspaceSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_editing && widget.workspace.name != _name.text) {
+      _name.text = widget.workspace.name;
+    }
+    if (widget.autoEdit && !oldWidget.autoEdit) _scheduleEdit();
+  }
+
+  @override
+  void dispose() {
+    _focus
+      ..removeListener(_onFocusChanged)
+      ..dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _scheduleEdit() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.autoEdit || _editing) return;
+      _beginEdit();
+      widget.onAutoEditHandled();
+    });
+  }
+
+  void _beginEdit() {
+    if (_editing) return;
+    setState(() {
+      _editing = true;
+      _name
+        ..text = widget.workspace.name
+        ..selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: widget.workspace.name.length,
+        );
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _editing) _focus.requestFocus();
+    });
+  }
+
+  void _finishEdit({required bool save}) {
+    if (!_editing) return;
+    final value = _name.text.trim();
+    setState(() => _editing = false);
+    if (save && value.isNotEmpty && value != widget.workspace.name) {
+      widget.onRenameWorkspace(value);
+    }
+  }
+
+  void _onFocusChanged() {
+    if (_editing && !_focus.hasFocus) _finishEdit(save: true);
+  }
 
   Future<void> _menu(BuildContext context, Offset position) async {
     await showAppMenu(context, position, [
-      if (onRenameWorkspace != null)
-        AppMenuEntry(
-          label: '重命名工作区',
-          icon: Icons.edit_outlined,
-          onSelected: onRenameWorkspace,
-        ),
+      AppMenuEntry(
+        label: '重命名工作区',
+        icon: Icons.edit_outlined,
+        onSelected: _beginEdit,
+      ),
       AppMenuEntry(
         label: '复制名称',
         icon: Icons.copy_outlined,
         onSelected: () {
-          Clipboard.setData(ClipboardData(text: workspace.name));
+          Clipboard.setData(ClipboardData(text: widget.workspace.name));
           ScaffoldMessenger.of(context)
             ..hideCurrentSnackBar()
             ..showSnackBar(const SnackBar(content: Text('已复制名称')));
         },
       ),
-      if (onDeleteWorkspace != null)
+      if (widget.onDeleteWorkspace != null)
         AppMenuEntry(
           label: '删除工作区',
           icon: Icons.delete_outline,
           danger: true,
-          onSelected: onDeleteWorkspace,
+          onSelected: widget.onDeleteWorkspace,
         ),
     ]);
   }
@@ -658,47 +851,107 @@ class _WorkspaceSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final conversationCount = widget.conversations.length;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         MouseRegion(
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
-            onTap: onSelectWorkspace,
+            onTap: widget.selected ? null : widget.onSelectWorkspace,
             onSecondaryTapUp: (details) =>
                 _menu(context, details.globalPosition),
             child: Container(
-              margin: const EdgeInsets.fromLTRB(8, 6, 8, 2),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              margin: const EdgeInsets.fromLTRB(8, 2, 8, 2),
+              padding: const EdgeInsets.only(
+                left: 4,
+                right: 8,
+                top: 2,
+                bottom: 2,
+              ),
               decoration: BoxDecoration(
-                color: selected
+                color: widget.selected
                     ? theme.colorScheme.surfaceContainerHigh
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Row(
                 children: [
+                  InkWell(
+                    key: ValueKey('workspace-toggle-${widget.workspace.id}'),
+                    borderRadius: BorderRadius.circular(7),
+                    onTap: widget.onToggleCollapse,
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: AnimatedRotation(
+                        turns: widget.collapsed ? -0.25 : 0,
+                        duration: const Duration(milliseconds: 160),
+                        curve: Curves.easeOutCubic,
+                        child: Icon(
+                          Icons.keyboard_arrow_down,
+                          size: 15,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
                   Icon(
                     Icons.folder_outlined,
                     size: 15,
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 7),
                   Expanded(
-                    child: Text(
-                      workspace.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontWeight: selected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                      ),
-                    ),
+                    child: _editing
+                        ? Focus(
+                            onKeyEvent: (node, event) {
+                              if (event is KeyDownEvent &&
+                                  event.logicalKey ==
+                                      LogicalKeyboardKey.escape) {
+                                _finishEdit(save: false);
+                                return KeyEventResult.handled;
+                              }
+                              return KeyEventResult.ignored;
+                            },
+                            child: TextField(
+                              key: ValueKey(
+                                'workspace-name-input-${widget.workspace.id}',
+                              ),
+                              controller: _name,
+                              focusNode: _focus,
+                              style: theme.textTheme.bodySmall,
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                contentPadding: EdgeInsets.zero,
+                                border: InputBorder.none,
+                              ),
+                              onSubmitted: (_) => _finishEdit(save: true),
+                            ),
+                          )
+                        : GestureDetector(
+                            key: ValueKey(
+                              'workspace-name-${widget.workspace.id}',
+                            ),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: widget.selected
+                                ? _beginEdit
+                                : widget.onSelectWorkspace,
+                            child: Text(
+                              widget.workspace.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontWeight: widget.selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                          ),
                   ),
                   Text(
-                    '${conversations.length}',
+                    '$conversationCount',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.outline,
                     ),
@@ -708,42 +961,61 @@ class _WorkspaceSection extends StatelessWidget {
             ),
           ),
         ),
-        if (conversations.isEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(32, 2, 16, 8),
-            child: Text(
-              selected ? '这个工作区还没有对话' : '暂无对话',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.outline,
-              ),
-            ),
-          )
-        else
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Column(
-              children: [
-                for (var index = 0; index < conversations.length; index++)
-                  _DragRow(
-                    key: ValueKey(conversations[index].id),
-                    index: index,
-                    count: conversations.length,
-                    conversation: conversations[index],
-                    active: active,
-                    onTap: onSelectConversation,
-                    onRename: onRenameConversation,
-                    onTogglePin: onTogglePin,
-                    onMove: onMove,
-                    onDelete: onDeleteConversation,
-                    onReorder: (from, to) => onReorder(
-                      conversations.map((item) => item.id).toList(),
-                      from,
-                      to,
-                    ),
-                  ),
-              ],
-            ),
-          ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: widget.collapsed
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: widget.conversations.isEmpty
+                      ? (widget.filtering
+                            ? const SizedBox(width: double.infinity)
+                            : Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  32,
+                                  2,
+                                  16,
+                                  8,
+                                ),
+                                child: Text(
+                                  widget.selected ? '这个工作区还没有对话' : '暂无对话',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.outline,
+                                  ),
+                                ),
+                              ))
+                      : Column(
+                          children: [
+                            for (
+                              var index = 0;
+                              index < widget.conversations.length;
+                              index++
+                            )
+                              _DragRow(
+                                key: ValueKey(widget.conversations[index].id),
+                                index: index,
+                                count: widget.conversations.length,
+                                conversation: widget.conversations[index],
+                                active: widget.active,
+                                onTap: widget.onSelectConversation,
+                                onRename: widget.onRenameConversation,
+                                onTogglePin: widget.onTogglePin,
+                                onMove: widget.onMove,
+                                onDelete: widget.onDeleteConversation,
+                                onReorder: (from, to) => widget.onReorder(
+                                  widget.conversations
+                                      .map((item) => item.id)
+                                      .toList(),
+                                  from,
+                                  to,
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+        ),
       ],
     );
   }

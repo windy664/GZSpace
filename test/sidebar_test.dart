@@ -72,7 +72,7 @@ void main() {
 
   _pinGroup();
 
-  test('全部工作区包含默认工作区的会话', () {
+  test('默认工作区包含历史未归类会话', () {
     final controller = AppController(_Noop());
     addTearDown(controller.dispose);
     controller.conversations.addAll([
@@ -84,7 +84,8 @@ void main() {
         workspaceId: 'default',
       ),
     ]);
-    // 不筛选 = 全部工作区
+    // 默认选中默认工作区：空串的历史数据也算在内
+    expect(controller.workspaceId, 'default');
     expect(controller.visibleConversations, hasLength(2));
     // 只选默认工作区：空串的历史数据也要算进去
     controller.selectWorkspace('default');
@@ -121,4 +122,128 @@ void _pinGroup() {
     expect(controller.visibleConversations.first.id, 'old');
     expect(controller.visibleConversations.first.pinned, isTrue);
   });
+  testWidgets('顶部保留新对话并预留自动化/插件市场，不再有全部工作区', (tester) async {
+    await _pumpSidebar(tester);
+
+    expect(find.text('新对话'), findsOneWidget);
+    expect(find.text('自动化'), findsOneWidget);
+    expect(find.text('插件市场'), findsOneWidget);
+    expect(find.text('工作区'), findsOneWidget);
+    expect(find.text('全部工作区'), findsNothing);
+    expect(find.text('新建工作区'), findsNothing);
+  });
+
+  testWidgets('工作区加号直接创建，并进入改名输入框', (tester) async {
+    final controller = await _pumpSidebar(tester);
+    final before = controller.workspaces.length;
+
+    await tester.tap(find.byTooltip('新建工作区'));
+    await tester.pumpAndSettle();
+
+    expect(controller.workspaces, hasLength(before + 1));
+    final created = controller.workspaces.last;
+    expect(controller.workspaceId, created.id);
+    expect(
+      find.byKey(ValueKey('workspace-name-input-${created.id}')),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(ValueKey('workspace-name-input-${created.id}')),
+      '课程',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(controller.workspaces.last.name, '课程');
+    expect(find.text('课程'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('workspace-name-input-${created.id}')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('单击当前工作区名称变成输入框改名', (tester) async {
+    final controller = await _pumpSidebar(tester);
+
+    await tester.tap(find.byKey(const ValueKey('workspace-name-default')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('workspace-name-input-default')),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('workspace-name-input-default')),
+      '日常',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(controller.workspaces.first.name, '日常');
+    expect(find.text('日常'), findsOneWidget);
+  });
+
+  testWidgets('工作区可折叠，折叠后会话隐藏', (tester) async {
+    await _pumpSidebar(
+      tester,
+      conversations: [
+        Conversation(id: 'a', updatedAt: 2, turns: [], title: '期末复习'),
+      ],
+    );
+    expect(find.text('期末复习'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('workspace-toggle-default')));
+    await tester.pumpAndSettle();
+    expect(find.text('期末复习'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('workspace-toggle-default')));
+    await tester.pumpAndSettle();
+    expect(find.text('期末复习'), findsOneWidget);
+  });
+
+  testWidgets('工作区组标题也能整体折叠', (tester) async {
+    await _pumpSidebar(
+      tester,
+      conversations: [
+        Conversation(id: 'a', updatedAt: 2, turns: [], title: '期末复习'),
+      ],
+    );
+
+    await tester.tap(find.byKey(const ValueKey('workspace-group-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('期末复习'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('workspace-group-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('期末复习'), findsOneWidget);
+  });
+}
+
+Future<AppController> _pumpSidebar(
+  WidgetTester tester, {
+  List<Conversation> conversations = const [],
+}) async {
+  tester.view.physicalSize = const Size(1000, 900);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final controller = AppController(_Noop());
+  addTearDown(controller.dispose);
+  controller.conversations.addAll(conversations);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 280,
+          height: 800,
+          child: ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) => ConversationList(controller: controller),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return controller;
 }
