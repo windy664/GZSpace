@@ -8,6 +8,7 @@ class AppMenuEntry {
   const AppMenuEntry({
     required this.label,
     this.icon,
+    this.leading,
     this.shortcut,
     this.danger = false,
     this.onSelected,
@@ -18,6 +19,9 @@ class AppMenuEntry {
 
   final String label;
   final IconData? icon;
+
+  /// 自定义前置图标（例如模型品牌图标）；优先于 [icon]。
+  final Widget? leading;
   final String? shortcut;
   final bool danger;
   final VoidCallback? onSelected;
@@ -120,7 +124,7 @@ double _measureWidth(BuildContext context, List<AppMenuEntry> entries) {
   for (final entry in entries) {
     final label = _textWidth(entry.label, base);
     var width = label;
-    if (entry.icon != null) width += 15 + 10;
+    if (entry.icon != null || entry.leading != null) width += 15 + 10;
     if (entry.selected) width += 16 + 4;
     if (entry.shortcut != null) {
       width += 8 + _textWidth(entry.shortcut!, small);
@@ -249,7 +253,10 @@ class _MenuRowState extends State<_MenuRow> {
               : Colors.transparent,
           child: Row(
             children: [
-              if (entry.icon != null) ...[
+              if (entry.leading != null) ...[
+                entry.leading!,
+                const SizedBox(width: 10),
+              ] else if (entry.icon != null) ...[
                 Icon(
                   entry.icon,
                   size: 15,

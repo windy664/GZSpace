@@ -9,6 +9,7 @@ import '../core/app_controller.dart';
 import '../core/chat.dart';
 import '../core/models.dart';
 import 'app_menu.dart';
+import 'model_icons.dart';
 
 /// 首页：对话。参照 Codex 桌面 App —— 纯白、无边框、双层输入卡、居中的空态。
 class ChatView extends StatefulWidget {
@@ -1084,10 +1085,11 @@ class _ComposerState extends State<_Composer> {
 }
 
 class _Chip extends StatelessWidget {
-  const _Chip({required this.icon, required this.label});
+  const _Chip({required this.icon, required this.label, this.leading});
 
   final IconData icon;
   final String label;
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -1102,7 +1104,8 @@ class _Chip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
+          leading ??
+              Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
           const SizedBox(width: 6),
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: narrow ? 88 : 180),
@@ -1470,6 +1473,9 @@ class _BackendChip extends StatelessWidget {
         onTap: () => _open(context),
         child: _Chip(
           icon: Icons.auto_awesome_outlined,
+          leading: active == null || active.isEmpty
+              ? null
+              : ModelBrandIcon(model: active, size: 14),
           label: active == null || active.isEmpty ? '默认模型' : active,
         ),
       ),
@@ -1495,6 +1501,7 @@ class _BackendChip extends StatelessWidget {
         entries.add(
           AppMenuEntry(
             label: model,
+            leading: ModelBrandIcon(model: model, size: 15),
             selected: selected == model,
             onSelected: () => controller.selectBackend(item.id, model: model),
           ),
@@ -1509,6 +1516,10 @@ class _BackendChip extends StatelessWidget {
         entries.add(
           AppMenuEntry(
             label: item.label,
+            leading: ModelBrandIcon(
+              model: '${item.id} ${item.label}',
+              size: 15,
+            ),
             selected: true,
             onSelected: () => controller.selectBackend(item.id),
           ),
