@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_controller.dart';
 import '../../core/avatar_proxy.dart';
@@ -11,6 +15,7 @@ import '../../core/messages_models.dart';
 import '../../core/transport.dart';
 import '../../core/zhihuishu_identity.dart';
 import '../../platform/auth_image.dart';
+import 'image_preview_page.dart';
 import '../app_menu.dart';
 
 /// 本地送达状态（后端无已读回执；历史默认 delivered，刚发出为 sent）。
@@ -2323,39 +2328,49 @@ class _MediaContent extends StatelessWidget {
     final media = message.media!;
     if (message.kind == 'image') {
       // id 里可能有 `@TGS#...`，media.url() 已做 URL 编码。
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: AuthImage(
-          url: media.url(baseUrl),
-          headers: {if (token.isNotEmpty) 'Authorization': 'Bearer $token'},
-          width: 280,
-          fit: BoxFit.cover,
-          placeholder: Container(
-            width: 200,
-            height: 120,
-            color: theme.colorScheme.surfaceContainerHighest,
+      return GestureDetector(
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ImagePreviewPage(
+              url: media.url(baseUrl),
+              headers: {if (token.isNotEmpty) 'Authorization': 'Bearer $token'},
+            ),
           ),
-          errorBuilder: (_) => Container(
-            width: 200,
-            height: 120,
-            color: theme.colorScheme.surfaceContainerHighest,
-            alignment: Alignment.center,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.broken_image_outlined,
-                  size: 22,
-                  color: theme.colorScheme.outline,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '图片加载失败',
-                  style: theme.textTheme.labelSmall?.copyWith(
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: AuthImage(
+            url: media.url(baseUrl),
+            headers: {if (token.isNotEmpty) 'Authorization': 'Bearer $token'},
+            width: 280,
+            fit: BoxFit.cover,
+            placeholder: Container(
+              width: 200,
+              height: 120,
+              color: theme.colorScheme.surfaceContainerHighest,
+            ),
+            errorBuilder: (_) => Container(
+              width: 200,
+              height: 120,
+              color: theme.colorScheme.surfaceContainerHighest,
+              alignment: Alignment.center,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.broken_image_outlined,
+                    size: 22,
                     color: theme.colorScheme.outline,
                   ),
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  Text(
+                    '图片加载失败',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -2366,33 +2381,127 @@ class _MediaContent extends StatelessWidget {
       'video' => Icons.videocam_outlined,
       _ => Icons.insert_drive_file_outlined,
     };
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 20, color: theme.colorScheme.primary),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                media.name.isEmpty ? message.displayText : media.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall,
-              ),
-              if (media.size > 0)
+    return GestureDetector(
+      onTap: () => _openMedia(context),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 20, color: theme.colorScheme.primary),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  _size(media.size),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.outline,
-                  ),
+                  media.name.isEmpty ? message.displayText : media.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall,
                 ),
-            ],
+                if (media.size > 0)
+                  Text(
+                    _size(media.size),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
+  }
+
+  Future<void> _openMedia(BuildContext context) async {
+    final media = message.media!;
+    final headers = {if (token.isNotEmpty) 'Authorization': 'Bearer $token'};
+    final action = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(media.name.isEmpty ? '附件' : media.name),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('类型：${message.kind}  大小：${_size(media.size)}'),
+            const SizedBox(height: 6),
+            Text(
+              '后端只提供带鉴权的下载地址，需要先下载到本地再打开。',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop('save'),
+            child: const Text('保存到…'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop('open'),
+            child: const Text('下载并打开'),
+          ),
+        ],
+      ),
+    );
+    if (action == null || !context.mounted) return;
+    try {
+      final bytes = await _fetch(headers);
+      if (!context.mounted) return;
+      if (action == 'save') {
+        final location = await getSaveLocation(
+          suggestedName: media.name.isEmpty ? 'attachment' : media.name,
+        );
+        if (location == null) return;
+        await File(location.path).writeAsBytes(bytes, flush: true);
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('已保存到 ${location.path}')));
+      } else {
+        final dir = await Directory.systemTemp.createTemp('gzspace_media');
+        final name = media.name.isEmpty ? 'attachment' : media.name;
+        final file = File('${dir.path}/$name');
+        await file.writeAsBytes(bytes, flush: true);
+        final ok = await launchUrl(
+          Uri.file(file.path),
+          mode: LaunchMode.externalApplication,
+        );
+        if (!ok && context.mounted) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(const SnackBar(content: Text('没有可用的打开方式')));
+        }
+      }
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('下载失败：$error')));
+    }
+  }
+
+  Future<Uint8List> _fetch(Map<String, String> headers) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final request = await client.getUrl(
+        Uri.parse(message.media!.url(baseUrl)),
+      );
+      headers.forEach(request.headers.set);
+      final response = await request.close();
+      if (response.statusCode != 200) {
+        await response.drain<void>();
+        throw 'HTTP ${response.statusCode}';
+      }
+      return await consolidateHttpClientResponseBytes(response);
+    } finally {
+      client.close(force: true);
+    }
   }
 
   static String _size(int bytes) {
