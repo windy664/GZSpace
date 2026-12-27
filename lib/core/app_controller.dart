@@ -519,6 +519,8 @@ class AppController extends ChangeNotifier {
       turns: [],
       updatedAt: DateTime.now().millisecondsSinceEpoch,
       workspaceId: workspaceId.isEmpty ? 'default' : workspaceId,
+      backendId: selectedBackend ?? '',
+      modelId: selectedModel ?? '',
     );
     conversations.insert(0, conversation);
     _activeId = conversation.id;
@@ -532,6 +534,8 @@ class AppController extends ChangeNotifier {
     for (final item in conversations) {
       if (item.id == id) {
         item.lastReadAt = DateTime.now().millisecondsSinceEpoch;
+        selectedBackend = item.backendId.isEmpty ? null : item.backendId;
+        selectedModel = item.modelId.isEmpty ? null : item.modelId;
       }
     }
     _store.saveConversations(conversations);
@@ -772,6 +776,13 @@ class AppController extends ChangeNotifier {
   void selectBackend(String? id, {String? model}) {
     selectedBackend = id;
     selectedModel = model;
+    final conversation = activeConversation;
+    if (conversation != null) {
+      conversation
+        ..backendId = id ?? ''
+        ..modelId = model ?? '';
+      _store.saveConversations(conversations);
+    }
     _persistUi();
     notifyListeners();
   }

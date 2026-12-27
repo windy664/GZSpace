@@ -58,6 +58,8 @@ class Conversation {
     this.lastReadAt = 0,
     this.pinned = false,
     this.order = 0,
+    this.backendId = '',
+    this.modelId = '',
   });
 
   final String id;
@@ -74,6 +76,10 @@ class Conversation {
 
   /// 手动排序位置（拖动会话调整），越小越靠前。
   int order;
+
+  /// 这个会话自己的模型选择；空表示用全局默认。
+  String backendId;
+  String modelId;
   final List<ChatTurn> turns;
   int updatedAt;
 

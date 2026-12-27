@@ -60,6 +60,26 @@ void main() {
     expect(controller.activeModelLabel, 'intern/Sage-S2.1-Flash');
   });
 
+  test('每个会话记住自己的模型选择', () {
+    final controller = AppController(_Noop());
+    addTearDown(controller.dispose);
+    controller.conversations.addAll([
+      Conversation(id: 'c1', updatedAt: 1, turns: []),
+      Conversation(id: 'c2', updatedAt: 2, turns: []),
+    ]);
+    controller.selectConversation('c1');
+    controller.selectBackend('pi', model: 'polymas/polymas');
+    expect(controller.activeModelLabel, 'polymas/polymas');
+
+    controller.selectConversation('c2');
+    expect(controller.selectedBackend, isNull);
+    expect(controller.selectedModel, isNull);
+
+    controller.selectConversation('c1');
+    expect(controller.selectedBackend, 'pi');
+    expect(controller.selectedModel, 'polymas/polymas');
+  });
+
   testWidgets('底座上报 models 时逐个列出并记住选择', (tester) async {
     tester.view.physicalSize = const Size(1400, 1000);
     tester.view.devicePixelRatio = 1;
