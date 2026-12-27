@@ -73,9 +73,10 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('默认权限'), findsOneWidget);
-    await tester.tap(find.text('默认权限'));
+    expect(find.text('权限'), findsOneWidget);
+    await tester.tap(find.text('权限'));
     await tester.pumpAndSettle();
+    expect(find.text('默认权限'), findsNothing);
     expect(find.text('只读'), findsOneWidget);
     await tester.tapAt(tester.getCenter(find.text('只读')));
     await tester.pumpAndSettle();
@@ -109,5 +110,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('默认权限'), findsNothing);
+    expect(find.text('权限'), findsNothing);
   });
 }

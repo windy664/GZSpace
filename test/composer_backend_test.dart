@@ -53,6 +53,8 @@ void main() {
 
     // 打开后：芯片 + 菜单项各一个。
     expect(find.text('intern/Sage-S2.1-Flash'), findsNWidgets(2));
+    // 没报出模型的底座（codex）不占菜单位。
+    expect(find.text('codex'), findsNothing);
     await tester.tap(find.text('intern/Sage-S2.1-Flash').last);
     await tester.pumpAndSettle();
 

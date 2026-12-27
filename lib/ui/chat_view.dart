@@ -1481,38 +1481,33 @@ class _BackendChip extends StatelessWidget {
     final position = box == null
         ? Offset.zero
         : box.localToGlobal(Offset(0, box.size.height + 4));
-    final entries = <AppMenuEntry>[
-      AppMenuEntry(
-        label: '默认',
-        icon: Icons.auto_awesome_outlined,
-        selected:
-            controller.selectedBackend == null &&
-            (controller.selectedModel == null ||
-                controller.selectedModel!.isEmpty),
-        onSelected: () => controller.selectBackend(null),
-      ),
-    ];
+    final selected = controller.activeModelLabel?.trim() ?? '';
+    final entries = <AppMenuEntry>[];
+    final seen = <String>{};
+    // 只列真实可选的模型；没报出模型的后端（codex 当前就是）不占位。
     for (final item in controller.backends) {
-      if (item.models.isEmpty) {
-        entries.add(
-          AppMenuEntry(
-            label: item.label,
-            shortcut: item.id,
-            selected: controller.selectedBackend == item.id,
-            onSelected: () => controller.selectBackend(item.id),
-          ),
-        );
-        continue;
-      }
+      if (item.models.isEmpty) continue;
       for (final model in item.models) {
+        if (model.trim().isEmpty || !seen.add(model)) continue;
         entries.add(
           AppMenuEntry(
             label: model,
-            shortcut: item.id,
-            selected:
-                controller.selectedBackend == item.id &&
-                controller.selectedModel == model,
+            selected: selected == model,
             onSelected: () => controller.selectBackend(item.id, model: model),
+          ),
+        );
+      }
+    }
+    if (entries.isEmpty) {
+      // 所有后端都没有模型清单：只保留当前在用的底座，不把未启用的列出来。
+      final active = controller.activeBackend;
+      for (final item in controller.backends) {
+        if (item.id != active) continue;
+        entries.add(
+          AppMenuEntry(
+            label: item.label,
+            selected: true,
+            onSelected: () => controller.selectBackend(item.id),
           ),
         );
       }
@@ -1786,7 +1781,7 @@ class _AccessModeChip extends StatelessWidget {
         onTap: () => _open(context),
         child: _Chip(
           icon: Icons.shield_outlined,
-          label: selected?.label ?? '默认权限',
+          label: selected?.label ?? '权限',
         ),
       ),
     );
@@ -1798,18 +1793,9 @@ class _AccessModeChip extends StatelessWidget {
         ? Offset.zero
         : box.localToGlobal(Offset(0, box.size.height + 4));
     await showAppMenu(context, position, [
-      AppMenuEntry(
-        label: '默认权限',
-        icon: Icons.shield_outlined,
-        selected: controller.selectedAccessMode == null,
-        onSelected: () => controller.setAccessMode(null),
-      ),
-      if (!controller.accessModeIsSandboxed)
-        const AppMenuEntry(label: '工具白名单，不是系统沙箱', enabled: false),
       for (final option in controller.accessModeOptions)
         AppMenuEntry(
           label: option.label,
-          shortcut: option.native,
           selected: controller.selectedAccessMode == option.id,
           onSelected: () => controller.setAccessMode(option.id),
         ),
