@@ -12,6 +12,7 @@ import 'icon_rail.dart';
 import 'knowledge/knowledge_page.dart';
 import 'schedule_view.dart';
 import 'social/messages_page.dart';
+import 'window_bar.dart';
 
 /// 外壳：图标栏 +（对话页额外有会话历史）+ 内容。
 class HomePage extends StatefulWidget {
@@ -162,6 +163,15 @@ class _HomePageState extends State<HomePage> {
           },
         );
 
+        final shell = useCustomWindowBar
+            ? Column(
+                children: [
+                  const WindowBar(),
+                  Expanded(child: body),
+                ],
+              )
+            : body;
+
         return CallbackShortcuts(
           bindings: {
             const SingleActivator(LogicalKeyboardKey.keyN, control: true):
@@ -209,7 +219,7 @@ class _HomePageState extends State<HomePage> {
             const SingleActivator(LogicalKeyboardKey.digit5, meta: true): () =>
                 setState(() => _index = 4),
           },
-          child: Focus(autofocus: true, child: body),
+          child: Focus(autofocus: true, child: shell),
         );
       },
     );

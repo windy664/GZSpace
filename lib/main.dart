@@ -13,11 +13,15 @@ Future<void> main() async {
   // 桌面三端：统一初始窗口尺寸与最小尺寸，避免内容被压扁。
   if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
     await windowManager.ensureInitialized();
-    const options = WindowOptions(
-      size: Size(1280, 820),
-      minimumSize: Size(720, 560),
+    final options = WindowOptions(
+      size: const Size(1280, 820),
+      minimumSize: const Size(720, 560),
       center: true,
       title: 'GZSpace',
+      // Linux 桌面由我们自己画窗口按钮；Windows/macOS 保留原生标题栏。
+      titleBarStyle: Platform.isLinux
+          ? TitleBarStyle.hidden
+          : TitleBarStyle.normal,
     );
     await windowManager.waitUntilReadyToShow(options, () async {
       await windowManager.show();
