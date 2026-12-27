@@ -1,7 +1,8 @@
 name: OHOS (experimental)
 
-# 只在手动触发时跑，不纳入五端主 CI。
-# 目标：在 GitHub 托管 runner 上自举 OHOS 工具链，尝试产出 HAP。
+# 手动触发，不影响五端主 CI。
+# 流程：装 OHOS CLI 工具 + oh-flutter fork → 生成 ohos 工程 → 编 unsigned HAP →
+# 有签名 Secret 时用 hap-sign-tool 手动签名（绕过 DevEco 的 AGC 登录/密码加密）。
 on:
   workflow_dispatch:
     inputs:
@@ -12,7 +13,7 @@ on:
       build_mode:
         description: debug 或 release
         required: false
-        default: debug
+        default: release
 
 jobs:
   build-hap:
@@ -21,10 +22,10 @@ jobs:
     timeout-minutes: 90
     env:
       SIGNING_B64: ${{ secrets.OHOS_SIGNING_TAR_B64 }}
+
     steps:
       - uses: actions/checkout@v4
 
-      # runner 默认磁盘放不下 SDK + engine，先清掉预装的大件。
       - name: free disk
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
@@ -47,10 +48,7 @@ jobs:
           curl -L --retry 3 -o /tmp/ohos-cli.zip "$URL"
           mkdir -p "$HOME/ohos"
           unzip -q /tmp/ohos-cli.zip -d "$HOME/ohos"
-          echo "---- layout ----"
-          find "$HOME/ohos" -maxdepth 3 -type d | head -40
-          echo "---- sdk candidates ----"
-          find "$HOME/ohos" -maxdepth 4 -type d -name sdk | head -5
+          find "$HOME/ohos" -maxdepth 3 -type d -name 'command-line-tools' | head -1
 
       - name: clone Flutter OH fork
         run: |
@@ -74,20 +72,14 @@ jobs:
         run: |
           set -euo pipefail
           TOOL_HOME="$(find "$HOME/ohos" -maxdepth 3 -type d -name 'command-line-tools' | head -1)"
-          if [ -z "$TOOL_HOME" ]; then
-            TOOLS_DIR="$(find "$HOME/ohos" -maxdepth 4 -type d -name tools | head -1)"
-            TOOL_HOME="$(dirname "$TOOLS_DIR")"
-          fi
           SDK_HOME="$(find "$HOME/ohos" -maxdepth 4 -type d -name sdk | head -1)"
-          echo "TOOL_HOME=$TOOL_HOME"
-          echo "SDK_HOME=$SDK_HOME"
           {
             echo "TOOL_HOME=$TOOL_HOME"
             echo "FLUTTER_OHOS=$HOME/flutter-ohos"
-            if [ -n "$SDK_HOME" ]; then echo "DEVECO_SDK_HOME=$SDK_HOME"; fi
+            echo "DEVECO_SDK_HOME=$SDK_HOME"
           } >> "$GITHUB_ENV"
           echo "$HOME/flutter-ohos/bin" >> "$GITHUB_PATH"
-          for dir in "$TOOL_HOME/bin" "$TOOL_HOME/tools/ohpm/bin" "$TOOL_HOME/tools/hvigor/bin" "$TOOL_HOME/tools/node/bin"; do
+          for dir in "$TOOL_HOME/bin" "$TOOL_HOME/hvigor/bin" "$TOOL_HOME/ohpm/bin" "$TOOL_HOME/tool/node/bin"; do
             if [ -d "$dir" ]; then echo "$dir" >> "$GITHUB_PATH"; fi
           done
 
@@ -95,21 +87,30 @@ jobs:
         continue-on-error: true
         run: |
           flutter doctor -v || true
-          echo "---- env ----"
           env | grep -E 'OHOS|DEVECO|TOOL_HOME' || true
 
       - name: create ohos platform
         run: |
-          set -euo pipefail
           if [ ! -d ohos ]; then
             flutter create --platforms=ohos .
           fi
-          ls -la ohos | head -20
+          ls -la ohos | head -10
+
+      - name: ohos dependency overrides
+        run: |
+          printf '\n\ndependency_overrides:\n  material_ui:\n    git:\n      url: https://github.com/deretame/material_ui_ohos.git\n      ref: main\n  cupertino_ui:\n    git:\n      url: https://github.com/deretame/cupertino_ui_ohos.git\n      ref: main\n' >> pubspec.yaml
+          tail -15 pubspec.yaml
 
       - name: pub get
         run: flutter pub get
 
-      - name: apply signing (from secret)
+      - name: patch packages for TargetPlatform.ohos
+        run: python3 tool/ohos_patch_packages.py
+
+      - name: skip AGC auto-signing
+        run: python3 tool/ohos_skip_signing.py
+
+      - name: apply signing material (from secret)
         if: env.SIGNING_B64 != ''
         run: |
           set -euo pipefail
@@ -117,54 +118,45 @@ jobs:
           rm -rf /tmp/ohos-signing && mkdir -p /tmp/ohos-signing
           tar xzf /tmp/ohos-signing.tgz -C /tmp/ohos-signing
           mkdir -p ohos/signing
-          cp /tmp/ohos-signing/build-profile.json5 ohos/build-profile.json5
-          find /tmp/ohos-signing \( -name '*.p12' -o -name '*.cer' -o -name '*.p7b' \) -exec cp {} ohos/signing/ \;
-          python3 - <<'PY'
-          import os, re, pathlib
-          p = pathlib.Path('ohos/build-profile.json5')
-          s = p.read_text()
-          root = os.environ['GITHUB_WORKSPACE']
-          def repl(m):
-              name = os.path.basename(m.group(2).replace('file://', ''))
-              return f'{m.group(1)}{root}/ohos/signing/{name}{m.group(3)}'
-          s2 = re.sub(r'(")([^"]+\.(?:p12|cer|p7b))(")', repl, s)
-          p.write_text(s2)
-          print('signing files:', os.listdir('ohos/signing'))
-          PY
+          find /tmp/ohos-signing \( -name '*.p12' -o -name '*.cer' -o -name '*.p7b' -o -name 'passwords.env' \) -exec cp {} ohos/signing/ \;
+          ls -l ohos/signing
 
-      - name: signing check
+      - name: build unsigned hap
         run: |
-          if [ -z "${SIGNING_B64:-}" ]; then
-            echo "::warning::未配置 OHOS_SIGNING_TAR_B64，将尝试 AGC 自动签名（托管 runner 上没有登录态，预计失败）"
-          fi
+          MODE="${{ inputs.build_mode }}"
+          set +e
+          flutter build hap --$MODE --target-platform ohos-arm64
+          echo "flutter build hap exit=$?"
+          find ohos/entry/build -name '*unsigned*.hap' -print
 
-      - name: skip signing (temporary)
-        run: |
-          python3 - <<'PY'
-          import os, pathlib
-          p = pathlib.Path(os.environ['HOME']) / 'flutter-ohos/packages/flutter_tools/lib/src/ohos/signing/signing.dart'
-          s = p.read_text()
-          needle = 'Future<void> ensureOhosSignedInfo(OhosProject ohosProject, {String? flavor}) async {'
-          if needle not in s:
-              raise SystemExit('signing.dart: ensureOhosSignedInfo not found')
-          s = s.replace(needle, needle + '\n  return; // CI: unsigned build, signing handled later', 1)
-          p.write_text(s)
-          print('patched', p)
-          PY
-
-      - name: build hap
+      - name: sign hap manually
+        if: env.SIGNING_B64 != ''
         run: |
           set -euo pipefail
-          MODE="${{ inputs.build_mode }}"
-          flutter build hap --$MODE --target-platform ohos-arm64
-
-      - name: collect hap
-        if: always()
-        run: |
-          echo "---- hap files ----"
-          find . -name '*.hap' -print || true
+          source ohos/signing/passwords.env
+          HAP=$(find ohos/entry/build -name '*unsigned*.hap' | head -1)
+          [ -n "$HAP" ] || { echo "no unsigned hap"; exit 1; }
+          JAR=$(find "$DEVECO_SDK_HOME" -name 'hap-sign-tool.jar' | head -1)
           mkdir -p /tmp/ohos-artifacts
-          find . -name '*.hap' -exec cp {} /tmp/ohos-artifacts/ \; || true
+          java -jar "$JAR" sign-app \
+            -mode localSign \
+            -keyAlias "$KEY_ALIAS" \
+            -keyPwd "$KEY_PASSWORD" \
+            -keystorePwd "$STORE_PASSWORD" \
+            -appCertFile ohos/signing/gzspace-release.cer \
+            -profileFile ohos/signing/gzspace-releaseRelease.p7b \
+            -inFile "$HAP" \
+            -signAlg SHA256withECDSA \
+            -keystoreFile ohos/signing/gzspace.p12 \
+            -outFile /tmp/ohos-artifacts/gzspace-signed.hap \
+            -compatibleVersion 26
+          ls -lh /tmp/ohos-artifacts
+
+      - name: collect unsigned
+        run: |
+          mkdir -p /tmp/ohos-artifacts
+          find ohos/entry/build -name '*unsigned*.hap' -exec cp {} /tmp/ohos-artifacts/ \; || true
+          find /tmp/ohos-artifacts -type f -print
 
       - uses: actions/upload-artifact@v4
         if: always()
