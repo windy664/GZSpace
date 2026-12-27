@@ -108,7 +108,10 @@ jobs:
         run: python3 tool/ohos_patch_packages.py
 
       - name: skip AGC auto-signing
-        run: python3 tool/ohos_skip_signing.py
+        run: |
+          python3 tool/ohos_skip_signing.py
+          rm -f "$HOME/flutter-ohos/bin/cache/flutter_tools.snapshot"
+          flutter --version
 
       - name: apply signing material (from secret)
         if: env.SIGNING_B64 != ''
