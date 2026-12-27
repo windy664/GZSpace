@@ -10,6 +10,7 @@ import '../../core/messages_disk_cache.dart';
 import '../../core/messages_models.dart';
 import '../../core/transport.dart';
 import '../../core/zhihuishu_identity.dart';
+import '../../platform/auth_image.dart';
 import '../app_menu.dart';
 
 /// 本地送达状态（后端无已读回执；历史默认 delivered，刚发出为 sent）。
@@ -2324,12 +2325,17 @@ class _MediaContent extends StatelessWidget {
       // id 里可能有 `@TGS#...`，media.url() 已做 URL 编码。
       return ClipRRect(
         borderRadius: BorderRadius.circular(10),
-        child: Image.network(
-          media.url(baseUrl),
+        child: AuthImage(
+          url: media.url(baseUrl),
           headers: {if (token.isNotEmpty) 'Authorization': 'Bearer $token'},
           width: 280,
           fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => Container(
+          placeholder: Container(
+            width: 200,
+            height: 120,
+            color: theme.colorScheme.surfaceContainerHighest,
+          ),
+          errorBuilder: (_) => Container(
             width: 200,
             height: 120,
             color: theme.colorScheme.surfaceContainerHighest,
@@ -2782,33 +2788,28 @@ class _PersonAvatar extends StatelessWidget {
     }
     final px = (size * 2).round().clamp(32, 128);
     return ClipOval(
-      child: Image.network(
-        resolved.url,
+      child: AuthImage(
+        url: resolved.url,
         headers: resolved.headers,
         width: size,
         height: size,
         fit: BoxFit.cover,
-        filterQuality: FilterQuality.low,
         cacheWidth: px,
         cacheHeight: px,
-        gaplessPlayback: true,
-        errorBuilder: (_, _, _) => Container(
+        placeholder: Container(
           width: size,
           height: size,
           color: bg,
           alignment: Alignment.center,
           child: fallback,
         ),
-        loadingBuilder: (context, child, progress) {
-          if (progress == null) return child;
-          return Container(
-            width: size,
-            height: size,
-            color: bg,
-            alignment: Alignment.center,
-            child: fallback,
-          );
-        },
+        errorBuilder: (_) => Container(
+          width: size,
+          height: size,
+          color: bg,
+          alignment: Alignment.center,
+          child: fallback,
+        ),
       ),
     );
   }
