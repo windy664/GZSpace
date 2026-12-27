@@ -13,7 +13,7 @@ import 'api_client.dart';
 import 'models.dart';
 import 'transport.dart';
 
-class HttpTransport implements Ru41Transport {
+class HttpTransport implements Ru41Transport, AttachmentUploader {
   HttpTransport({
     required String baseUrl,
     String token = '',
@@ -93,6 +93,50 @@ class HttpTransport implements Ru41Transport {
       throw parseErrorBody(response.statusCode, decoded);
     }
     return decoded;
+  }
+
+  /// 附件上传：`multipart/form-data`，字段名 `file`，附带 `field_key`。
+  @override
+  Future<Map<String, dynamic>> uploadAffairAttachment({
+    required String affairId,
+    required String fieldKey,
+    required String filePath,
+    required String fileName,
+  }) async {
+    final request =
+        http.MultipartRequest(
+            'POST',
+            _uri(
+              '/api/v1/affairs/${Uri.encodeComponent(affairId)}/attachments',
+            ),
+          )
+          ..headers.addAll({
+            if (token.isNotEmpty) 'authorization': 'Bearer $token',
+            'accept': 'application/json',
+          });
+    request.fields['field_key'] = fieldKey;
+    request.files.add(
+      await http.MultipartFile.fromPath('file', filePath, filename: fileName),
+    );
+    final http.Response response;
+    try {
+      final streamed = await _client
+          .send(request)
+          .timeout(const Duration(seconds: 120));
+      response = await http.Response.fromStream(streamed)
+          .timeout(const Duration(seconds: 120));
+    } on TransportException {
+      rethrow;
+    } catch (error) {
+      throw TransportException('network', '$error', retryable: true);
+    }
+    final decoded = response.body.isEmpty
+        ? null
+        : jsonDecode(utf8.decode(response.bodyBytes));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw parseErrorBody(response.statusCode, decoded);
+    }
+    return decoded is Map<String, dynamic> ? decoded : const {};
   }
 
   @override

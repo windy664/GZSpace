@@ -128,9 +128,9 @@ GET /api/v1/affairs/{id}/form
   }
 ```
 
-前端已支持：`text / textarea / number / select / radio / checkbox / date`。
-其它控件（动态表格、级联、附件）请后端也映射；暂时映射不了的，前端会显示
-「暂时无法提交」，**不会退回网页**。
+前端已支持：`text / textarea / number / select / radio / checkbox / date`，
+以及 `upload`（附件）。其它控件（动态表格、级联等）请后端也映射；暂时映射不了的，
+前端会显示「暂时无法提交」，**不会退回网页**。
 
 ```http
 POST /api/v1/affairs/{id}/submit
@@ -144,7 +144,54 @@ POST /api/v1/affairs/{id}/submit
 - 从 BPM（`wf_num` / `processId`）取表单定义并映射成 schema；
 - 提交时按 BPM 要求组装、回传 `instance_id`；
 - 校验后端为准；前端只做必填/格式的即时提示；
-- 附件如需上传，单独出 `POST /affairs/{id}/attachments`（前端加文件控件）。
+- 附件如需上传，按下面的契约提供 `POST /affairs/{id}/attachments`。
+
+### 附件上传（前端已实现，等后端接口）
+
+schema 里的附件字段：
+
+```json
+{
+  "key": "__file_file1",
+  "label": "附件",
+  "type": "upload",
+  "required": true,
+  "accept": ["pdf", "jpg", "png"],
+  "max_size": 10485760,
+  "multiple": true
+}
+```
+
+`accept` / `max_size` / `multiple` 可省略（省略时前端不限类型、不限大小、允许多选）。
+
+```http
+POST /api/v1/affairs/{id}/attachments
+Content-Type: multipart/form-data
+
+file=@材料.pdf
+field_key=__file_file1
+
+→ 200 {"ok":true,"attachment_id":"att_123","name":"材料.pdf","size":123456}
+→ 200 {"ok":false,"message":"文件超过 10MB"}
+```
+
+提交时前端把附件 id 数组放进对应字段：
+
+```json
+{
+  "values": {
+    "name": "张三",
+    "__file_file1": ["att_123"]
+  }
+}
+```
+
+后端职责：
+
+- 用 ehall 会话把文件传到 BPM 的附件服务，返回稳定的 `attachment_id`；
+- 提交时把 id 换成 BPM 需要的 `__file_*` 隐藏字段值，随表单一起 POST；
+- 未提交的附件要有过期清理；
+- 表单字段里的 `help` 不必再写「附件暂不支持」，前端会自己提示类型/大小。
 
 ⚠️ 联调时**不要代用户点提交**：先用测试账号或只验 schema，再让真人确认提交。
 

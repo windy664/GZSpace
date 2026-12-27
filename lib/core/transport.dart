@@ -40,6 +40,19 @@ class TransportEvent {
   final Map<String, dynamic>? data;
 }
 
+/// 附件上传能力：multipart 只有 HTTP 传输实现（FFI 瘦核心暂无此接口）。
+///
+/// 契约见 `docs/backend-proposal-affairs.md`：
+/// `POST /api/v1/affairs/{id}/attachments`（field=file, field_key=...）。
+abstract interface class AttachmentUploader {
+  Future<Map<String, dynamic>> uploadAffairAttachment({
+    required String affairId,
+    required String fieldKey,
+    required String filePath,
+    required String fileName,
+  });
+}
+
 /// 传输层接口。
 abstract class Ru41Transport {
   /// 展示用标识，例如 `http://192.168.1.223:4141` 或 `ffi:/data/state.db`。
