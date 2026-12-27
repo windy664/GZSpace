@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 90
     env:
       SIGNING_B64: ${{ secrets.OHOS_SIGNING_TAR_B64 }}
+      CLT_URL: ${{ secrets.OHOS_CLT_URL }}
 
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +45,8 @@ jobs:
       - name: download OHOS Command Line Tools
         run: |
           set -euo pipefail
-          URL="https://repo.huaweicloud.com/harmonyos/ohpm/5.1.0/commandline-tools-linux-x64-5.1.0.840.zip"
+          URL="${CLT_URL:-https://repo.huaweicloud.com/harmonyos/ohpm/5.1.0/commandline-tools-linux-x64-5.1.0.840.zip}"
+          echo "using $URL"
           curl -L --retry 3 -o /tmp/ohos-cli.zip "$URL"
           mkdir -p "$HOME/ohos"
           unzip -q /tmp/ohos-cli.zip -d "$HOME/ohos"
