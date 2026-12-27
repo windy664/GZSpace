@@ -170,19 +170,20 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final narrow = MediaQuery.sizeOf(context).width < 880;
     return SizedBox(
-      height: 52,
+      height: 54,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 26),
+        padding: EdgeInsets.fromLTRB(narrow ? 14 : 26, 0, narrow ? 8 : 20, 0),
         child: Row(
           children: [
-            if (MediaQuery.of(context).size.width >= 880) ...[
+            if (!narrow) ...[
               _GhostIcon(
                 icon: Icons.vertical_split_outlined,
                 tooltip: controller.sidebarCollapsed ? '展开侧栏' : '收起侧栏',
                 onTap: controller.toggleSidebar,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
             ],
             Flexible(
               child: Text(
@@ -194,11 +195,128 @@ class _Header extends StatelessWidget {
                 ),
               ),
             ),
-            const Spacer(),
+            const SizedBox(width: 8),
+            _WorkspaceSelector(
+              controller: controller,
+              maxWidth: narrow ? 64 : 110,
+            ),
+            _AccessModeChip(controller: controller, maxWidth: narrow ? 64 : 92),
+            _BackendChip(controller: controller, maxWidth: narrow ? 96 : 170),
           ],
         ),
       ),
     );
+  }
+}
+
+/// 顶栏小字下拉：图标 + 文案 + 箭头，无背景，悬停才高亮。
+class _HeaderSelector extends StatefulWidget {
+  const _HeaderSelector({
+    required this.label,
+    required this.onTap,
+    this.icon,
+    this.leading,
+    this.tooltip,
+    this.maxWidth = 140,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final IconData? icon;
+  final Widget? leading;
+  final String? tooltip;
+  final double maxWidth;
+
+  @override
+  State<_HeaderSelector> createState() => _HeaderSelectorState();
+}
+
+class _HeaderSelectorState extends State<_HeaderSelector> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onSurfaceVariant;
+    return Tooltip(
+      message: widget.tooltip ?? widget.label,
+      waitDuration: const Duration(milliseconds: 500),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            padding: const EdgeInsets.fromLTRB(6, 5, 4, 5),
+            decoration: BoxDecoration(
+              color: _hover
+                  ? theme.colorScheme.surfaceContainerHigh
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                widget.leading ?? Icon(widget.icon, size: 13, color: color),
+                const SizedBox(width: 5),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: widget.maxWidth),
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: color,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Icon(Icons.keyboard_arrow_down, size: 13, color: color),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WorkspaceSelector extends StatelessWidget {
+  const _WorkspaceSelector({required this.controller, this.maxWidth = 110});
+
+  final AppController controller;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return Builder(
+      builder: (context) => _HeaderSelector(
+        icon: Icons.folder_outlined,
+        label: controller.activeWorkspaceName,
+        tooltip: '工作区',
+        maxWidth: maxWidth,
+        onTap: () => _open(context),
+      ),
+    );
+  }
+
+  Future<void> _open(BuildContext context) async {
+    final box = context.findRenderObject() as RenderBox?;
+    final position = box == null
+        ? Offset.zero
+        : box.localToGlobal(Offset(0, box.size.height + 4));
+    await showAppMenu(context, position, [
+      for (final item in controller.workspaces)
+        AppMenuEntry(
+          label: item.name,
+          icon: Icons.folder_outlined,
+          selected: controller.workspaceId == item.id,
+          onSelected: () => controller.selectWorkspace(item.id),
+        ),
+    ]);
   }
 }
 
@@ -918,10 +1036,14 @@ class _ComposerState extends State<_Composer> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final modelLabel = widget.controller.activeModelLabel;
     final running = widget.controller.chat.any((turn) => turn.running);
-    // 竖屏/窄屏：收紧左右边距，工具条芯片可收缩，避免撑出输入卡。
     final narrow = MediaQuery.sizeOf(context).width < 880;
+    final available = MediaQuery.sizeOf(context).width - (narrow ? 24 : 64);
+    // 空着且没聚焦时窄一点；点进去或开始打字后拉宽。
+    final expanded = _focused || _hasText || narrow;
+    final width = expanded
+        ? (available < 672 ? available : 672.0)
+        : (available < 430 ? available : 430.0);
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -931,199 +1053,63 @@ class _ComposerState extends State<_Composer> {
         narrow ? 10 : 22,
       ),
       child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 672),
-          child: Container(
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(22),
+        child: AnimatedContainer(
+          key: const ValueKey('composer'),
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          width: width,
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: _focused
+                  ? theme.colorScheme.outline.withValues(alpha: 0.28)
+                  : Colors.transparent,
             ),
-            padding: const EdgeInsets.all(6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // 上下文条：浅灰内层面，上圆角、下小圆角（.composerContext）
-                Container(
-                  margin: const EdgeInsets.fromLTRB(6, 4, 6, 0),
-                  padding: const EdgeInsets.fromLTRB(12, 7, 12, 7),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerLow,
-                    borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(16),
-                      topRight: Radius.circular(16),
-                      bottomLeft: Radius.circular(6),
-                      bottomRight: Radius.circular(6),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              _RoundGhost(icon: Icons.add, tooltip: '附件（待接入）', onTap: () {}),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Focus(
+                  onKeyEvent: _onKey,
+                  child: TextField(
+                    controller: _text,
+                    focusNode: _focus,
+                    minLines: 1,
+                    maxLines: 8,
+                    textInputAction: TextInputAction.newline,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      height: 1.4,
+                      fontWeight: FontWeight.w400,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: '想做什么？',
+                      hintStyle: theme.textTheme.titleMedium?.copyWith(
+                        color: theme.colorScheme.outlineVariant,
+                        fontWeight: FontWeight.w400,
+                      ),
+                      border: InputBorder.none,
+                      isCollapsed: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 7,
+                      ),
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.folder_outlined,
-                        size: 13,
-                        color: theme.colorScheme.outline,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          widget.controller.activeWorkspaceName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
-                // 白色输入区
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  margin: const EdgeInsets.all(6),
-                  padding: EdgeInsets.fromLTRB(
-                    narrow ? 12 : 16,
-                    14,
-                    narrow ? 10 : 12,
-                    10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surface,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: _focused
-                          ? theme.colorScheme.outline.withValues(alpha: 0.35)
-                          : Colors.transparent,
-                    ),
-                  ),
-                  child: Column(
-                    children: [
-                      Focus(
-                        onKeyEvent: _onKey,
-                        child: TextField(
-                          controller: _text,
-                          focusNode: _focus,
-                          minLines: 1,
-                          maxLines: 8,
-                          autofocus: true,
-                          textInputAction: TextInputAction.newline,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            height: 1.45,
-                            fontWeight: FontWeight.w400,
-                          ),
-                          decoration: InputDecoration(
-                            hintText: '想做什么？',
-                            hintStyle: theme.textTheme.titleMedium?.copyWith(
-                              color: theme.colorScheme.outlineVariant,
-                              fontWeight: FontWeight.w400,
-                            ),
-                            border: InputBorder.none,
-                            isCollapsed: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              vertical: 4,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          _RoundGhost(
-                            icon: Icons.add,
-                            tooltip: '附件（待接入）',
-                            onTap: () {},
-                          ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            fit: FlexFit.loose,
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: _AccessModeChip(
-                                controller: widget.controller,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          if (widget.controller.backends.isNotEmpty)
-                            Flexible(
-                              fit: FlexFit.loose,
-                              child: Align(
-                                alignment: Alignment.centerRight,
-                                child: _BackendChip(
-                                  controller: widget.controller,
-                                ),
-                              ),
-                            )
-                          else if (modelLabel != null && modelLabel.isNotEmpty)
-                            Flexible(
-                              fit: FlexFit.loose,
-                              child: Align(
-                                alignment: Alignment.centerRight,
-                                child: _Chip(
-                                  icon: Icons.smart_toy_outlined,
-                                  label: modelLabel,
-                                ),
-                              ),
-                            ),
-                          const SizedBox(width: 8),
-                          if (running)
-                            _StopButton(onTap: widget.controller.cancelRunning)
-                          else
-                            _SendButton(enabled: _hasText, onTap: _send),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 6),
+              if (running)
+                _StopButton(onTap: widget.controller.cancelRunning)
+              else
+                _SendButton(enabled: _hasText, onTap: _send),
+            ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({required this.icon, required this.label, this.leading});
-
-  final IconData icon;
-  final String label;
-  final Widget? leading;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final narrow = MediaQuery.sizeOf(context).width < 880;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(8, 5, 6, 5),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          leading ??
-              Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
-          const SizedBox(width: 6),
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: narrow ? 88 : 180),
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          Icon(
-            Icons.keyboard_arrow_down,
-            size: 15,
-            color: theme.colorScheme.outline,
-          ),
-        ],
       ),
     );
   }
@@ -1461,23 +1447,24 @@ class _ApprovalCardState extends State<_ApprovalCard> {
 
 /// 底座选择（Codex 的模型选择器）：来源是 `backends.list`。
 class _BackendChip extends StatelessWidget {
-  const _BackendChip({required this.controller});
+  const _BackendChip({required this.controller, this.maxWidth = 170});
 
   final AppController controller;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
     final active = controller.activeModelLabel;
+    final label = active == null || active.isEmpty ? '模型' : active;
     return Builder(
-      builder: (context) => GestureDetector(
+      builder: (context) => _HeaderSelector(
+        tooltip: '模型',
+        maxWidth: maxWidth,
+        leading: active == null || active.isEmpty
+            ? const Icon(Icons.auto_awesome_outlined, size: 13)
+            : ModelBrandIcon(model: active, size: 13),
+        label: label,
         onTap: () => _open(context),
-        child: _Chip(
-          icon: Icons.auto_awesome_outlined,
-          leading: active == null || active.isEmpty
-              ? null
-              : ModelBrandIcon(model: active, size: 14),
-          label: active == null || active.isEmpty ? '默认模型' : active,
-        ),
       ),
     );
   }
@@ -1777,9 +1764,10 @@ class _ThinkingBlockState extends State<_ThinkingBlock> {
 /// 原生权限选项（Codex：read-only / workspace-write / full-access）。
 /// 后端没声明选项时不显示。
 class _AccessModeChip extends StatelessWidget {
-  const _AccessModeChip({required this.controller});
+  const _AccessModeChip({required this.controller, this.maxWidth = 92});
 
   final AppController controller;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -1791,12 +1779,12 @@ class _AccessModeChip extends StatelessWidget {
       if (item.id == selectedId) selected = item;
     }
     return Builder(
-      builder: (context) => GestureDetector(
+      builder: (context) => _HeaderSelector(
+        tooltip: '权限',
+        maxWidth: maxWidth,
+        icon: Icons.shield_outlined,
+        label: selected?.label ?? '权限',
         onTap: () => _open(context),
-        child: _Chip(
-          icon: Icons.shield_outlined,
-          label: selected?.label ?? '权限',
-        ),
       ),
     );
   }

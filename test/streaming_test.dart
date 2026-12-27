@@ -198,7 +198,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
 
-    for (var index = 0; index < 40; index++) {
+    for (var index = 0; index < 120; index++) {
       controller.applyRunEvent(
         TransportEvent(
           type: 'run.thinking',
