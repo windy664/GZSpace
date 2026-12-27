@@ -53,4 +53,35 @@ void main() {
     final size = tester.getSize(find.byKey(const ValueKey('app-menu')));
     expect(size.width, lessThanOrEqualTo(300));
   });
+
+  testWidgets('条目很多时菜单限高并可滚动', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showAppMenu(context, const Offset(100, 100), [
+                for (var i = 0; i < 140; i++) AppMenuEntry(label: 'model-$i'),
+              ]),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 200));
+
+    final size = tester.getSize(find.byKey(const ValueKey('app-menu')));
+    expect(size.height, lessThanOrEqualTo(800 * 0.7 + 4));
+    expect(find.byType(SingleChildScrollView), findsOneWidget);
+    final before = tester.getTopLeft(find.text('model-0')).dy;
+    await tester.drag(find.text('model-0'), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    final after = tester.getTopLeft(find.text('model-0')).dy;
+    expect(after, lessThan(before - 100));
+  });
 }

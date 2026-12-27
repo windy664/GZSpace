@@ -50,13 +50,16 @@ Future<void> showAppMenu(
     height += _itemHeight;
     if (entry.separatorAfter) height += 8;
   }
+  // 菜单过高时限制在屏幕的 70%，内部滚动（模型列表可能有上百项）。
+  final maxHeight = (screen.height * 0.7).clamp(120.0, screen.height - 16);
+  final shownHeight = height < maxHeight ? height : maxHeight;
 
   final left = position.dx.clamp(8.0, screen.width - menuWidth - 8);
   // 点击点偏下时向上展开，避免菜单被裁掉。
-  final openUp = position.dy + height > screen.height - 8;
+  final openUp = position.dy + shownHeight > screen.height - 8;
   final top = openUp
-      ? (position.dy - height).clamp(8.0, screen.height - height - 8)
-      : position.dy.clamp(8.0, screen.height - height - 8);
+      ? (position.dy - shownHeight).clamp(8.0, screen.height - shownHeight - 8)
+      : position.dy.clamp(8.0, screen.height - shownHeight - 8);
 
   final selected = await showGeneralDialog<String>(
     context: context,
@@ -75,6 +78,7 @@ Future<void> showAppMenu(
               key: const ValueKey('app-menu'),
               entries: entries,
               openUp: openUp,
+              maxHeight: maxHeight,
             ),
           ),
         ],
@@ -137,10 +141,16 @@ double _textWidth(String text, TextStyle style) {
 }
 
 class _MenuSurface extends StatelessWidget {
-  const _MenuSurface({super.key, required this.entries, required this.openUp});
+  const _MenuSurface({
+    super.key,
+    required this.entries,
+    required this.openUp,
+    required this.maxHeight,
+  });
 
   final List<AppMenuEntry> entries;
   final bool openUp;
+  final double maxHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -171,19 +181,24 @@ class _MenuSurface extends StatelessWidget {
                 border: Border.all(color: theme.colorScheme.outlineVariant),
               ),
               padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final entry in entries) ...[
-                    _MenuRow(entry: entry),
-                    if (entry.separatorAfter)
-                      Divider(
-                        height: 8,
-                        thickness: 0.6,
-                        color: theme.colorScheme.outlineVariant,
-                      ),
-                  ],
-                ],
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxHeight - 8),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final entry in entries) ...[
+                        _MenuRow(entry: entry),
+                        if (entry.separatorAfter)
+                          Divider(
+                            height: 8,
+                            thickness: 0.6,
+                            color: theme.colorScheme.outlineVariant,
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
