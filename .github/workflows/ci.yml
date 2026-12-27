@@ -155,7 +155,9 @@ jobs:
   ohos:
     name: build ohos hap
     needs: analyze
-    if: github.event_name == 'workflow_dispatch' && inputs.with_ohos
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.with_ohos) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
     uses: ./.github/workflows/ohos.yml
     with:
       flutter_ref: ${{ inputs.flutter_ref }}
