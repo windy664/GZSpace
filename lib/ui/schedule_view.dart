@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_controller.dart';
+import 'window_controls.dart';
 import '../core/models_local.dart';
 import '../core/transport.dart';
 import 'app_menu.dart';
@@ -424,6 +425,8 @@ class _ScheduleViewState extends State<ScheduleView> {
             onPressed: () => _create(context),
             icon: const Icon(Icons.add),
           ),
+          if (useCustomWindowControls)
+            const SizedBox(width: kWindowControlsWidth),
           const SizedBox(width: 4),
         ],
       ),

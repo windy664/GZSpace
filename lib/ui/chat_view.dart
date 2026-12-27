@@ -10,6 +10,7 @@ import '../core/chat.dart';
 import '../core/models.dart';
 import 'app_menu.dart';
 import 'model_icons.dart';
+import 'window_controls.dart';
 
 /// 首页：对话。参照 Codex 桌面 App —— 纯白、无边框、双层输入卡、居中的空态。
 class ChatView extends StatefulWidget {
@@ -172,9 +173,14 @@ class _Header extends StatelessWidget {
     final theme = Theme.of(context);
     final narrow = MediaQuery.sizeOf(context).width < 880;
     return SizedBox(
-      height: 54,
+      height: 52,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(narrow ? 14 : 26, 0, narrow ? 8 : 18, 0),
+        padding: EdgeInsets.fromLTRB(
+          narrow ? 14 : 26,
+          0,
+          useCustomWindowControls ? 4 : (narrow ? 8 : 18),
+          0,
+        ),
         child: Row(
           children: [
             // 侧栏还在时不需要这里再放一个收起按钮；收起后留一个展开入口。
@@ -186,20 +192,21 @@ class _Header extends StatelessWidget {
               ),
               const SizedBox(width: 8),
             ],
-            Flexible(
+            Expanded(
               child: Text(
                 controller.activeConversation?.displayTitle ?? '新对话',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w600,
+                  height: 1.2,
                 ),
               ),
             ),
-            const Spacer(),
-            // 右上角靠右：工作区名称 + 权限 + 模型。
+            const SizedBox(width: 10),
+            // 工作区名称 + 权限 + 模型：始终贴着窗口按钮的左边。
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -210,7 +217,7 @@ class _Header extends StatelessWidget {
                   ),
                   const SizedBox(width: 5),
                   ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: narrow ? 80 : 200),
+                    constraints: BoxConstraints(maxWidth: narrow ? 100 : 200),
                     child: Text(
                       controller.activeWorkspaceName,
                       maxLines: 1,
@@ -226,6 +233,8 @@ class _Header extends StatelessWidget {
             ),
             _AccessModeChip(controller: controller, maxWidth: narrow ? 64 : 92),
             _BackendChip(controller: controller, maxWidth: narrow ? 96 : 170),
+            if (useCustomWindowControls)
+              const WindowControls(padding: EdgeInsets.zero),
           ],
         ),
       ),

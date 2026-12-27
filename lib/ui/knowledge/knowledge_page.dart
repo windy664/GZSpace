@@ -6,6 +6,7 @@ import 'package:markdown_editor_live/markdown_editor_live.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_menu.dart';
+import '../window_controls.dart';
 
 /// 知识库（演示版）：目录树 + Markdown 编辑器。
 ///
@@ -696,6 +697,8 @@ class _MarkdownEditorState extends State<_MarkdownEditor> {
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.save_alt, size: 18),
               ),
+              if (useCustomWindowControls)
+                const SizedBox(width: kWindowControlsWidth),
             ],
           ),
         ),

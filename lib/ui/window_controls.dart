@@ -5,33 +5,40 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
-/// Linux 桌面默认没有系统标题栏（Omarchy/Hyprland 去掉了装饰），
-/// 所以自己画一条可拖动的细条 + 最小化/最大化/关闭。
-///
-/// Windows/macOS 保留原生标题栏，手机上不出现。
-bool get useCustomWindowBar => !kIsWeb && Platform.isLinux;
+/// Linux 桌面没有系统标题栏，所以在右上角隐式浮出三个窗口按钮。
+/// Windows/macOS 用原生标题栏；手机上不出现。
+bool get useCustomWindowControls => !kIsWeb && Platform.isLinux;
 
-class WindowBar extends StatefulWidget {
-  const WindowBar({super.key});
+/// 给页面标题栏预留的右侧空间（三个按钮 + 边距）。
+const double kWindowControlsWidth = 100;
+
+class WindowControls extends StatefulWidget {
+  const WindowControls({
+    super.key,
+    this.padding = const EdgeInsets.only(top: 4, right: 6),
+  });
+
+  /// 外部内嵌时可传 EdgeInsets.zero，让按钮贴住自己的行。
+  final EdgeInsetsGeometry padding;
 
   @override
-  State<WindowBar> createState() => _WindowBarState();
+  State<WindowControls> createState() => _WindowControlsState();
 }
 
-class _WindowBarState extends State<WindowBar> with WindowListener {
+class _WindowControlsState extends State<WindowControls> with WindowListener {
   bool _maximized = false;
 
   @override
   void initState() {
     super.initState();
-    if (!useCustomWindowBar) return;
+    if (!useCustomWindowControls) return;
     windowManager.addListener(this);
     unawaited(_sync());
   }
 
   @override
   void dispose() {
-    if (useCustomWindowBar) windowManager.removeListener(this);
+    if (useCustomWindowControls) windowManager.removeListener(this);
     super.dispose();
   }
 
@@ -66,47 +73,29 @@ class _WindowBarState extends State<WindowBar> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
-    if (!useCustomWindowBar) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surface,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.move,
-        child: SizedBox(
-          height: 30,
-          child: DragToMoveArea(
-            child: Row(
-              children: [
-                const SizedBox(width: 14),
-                Text(
-                  'GZSpace',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.outline,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const Spacer(),
-                _WindowButton(
-                  icon: Icons.remove,
-                  tooltip: '最小化',
-                  onTap: () => unawaited(windowManager.minimize()),
-                ),
-                _WindowButton(
-                  icon: _maximized ? Icons.filter_none : Icons.crop_square,
-                  tooltip: _maximized ? '还原' : '最大化',
-                  onTap: _toggleMaximize,
-                ),
-                _WindowButton(
-                  icon: Icons.close,
-                  tooltip: '关闭',
-                  danger: true,
-                  onTap: () => unawaited(windowManager.close()),
-                ),
-                const SizedBox(width: 4),
-              ],
-            ),
+    if (!useCustomWindowControls) return const SizedBox.shrink();
+    return Padding(
+      padding: widget.padding,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _WindowButton(
+            icon: Icons.remove,
+            tooltip: '最小化',
+            onTap: () => unawaited(windowManager.minimize()),
           ),
-        ),
+          _WindowButton(
+            icon: _maximized ? Icons.filter_none : Icons.crop_square,
+            tooltip: _maximized ? '还原' : '最大化',
+            onTap: _toggleMaximize,
+          ),
+          _WindowButton(
+            icon: Icons.close,
+            tooltip: '关闭',
+            danger: true,
+            onTap: () => unawaited(windowManager.close()),
+          ),
+        ],
       ),
     );
   }
@@ -148,7 +137,7 @@ class _WindowButtonState extends State<_WindowButton> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 100),
             width: 32,
-            height: 24,
+            height: 28,
             decoration: BoxDecoration(
               color: _hover
                   ? (danger
@@ -159,7 +148,7 @@ class _WindowButtonState extends State<_WindowButton> {
             ),
             child: Icon(
               widget.icon,
-              size: 14,
+              size: 15,
               color: _hover && danger
                   ? theme.colorScheme.onError
                   : theme.colorScheme.onSurfaceVariant,

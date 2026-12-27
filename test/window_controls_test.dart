@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:gzspace/ui/window_bar.dart';
+import 'package:gzspace/ui/window_controls.dart';
 
 void main() {
-  testWidgets('Linux 桌面窗口条提供最小化/最大化/关闭', (tester) async {
+  testWidgets('Linux 桌面窗口按钮提供最小化/最大化/关闭', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: WindowBar())),
+      const MaterialApp(home: Scaffold(body: WindowControls())),
     );
     await tester.pump();
 

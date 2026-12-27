@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_controller.dart';
+import '../window_controls.dart';
 import '../../core/avatar_proxy.dart';
 import '../../core/messages_disk_cache.dart';
 import '../../core/messages_models.dart';
@@ -1320,6 +1321,8 @@ class _ConversationPane extends StatelessWidget {
                       icon: const Icon(Icons.add, size: 18),
                     ),
                   ),
+                  if (useCustomWindowControls)
+                    const SizedBox(width: kWindowControlsWidth),
                 ],
               ),
             ),
@@ -1752,6 +1755,8 @@ class _ThreadPaneState extends State<_ThreadPane> {
                     ),
                   ),
                 ),
+                if (useCustomWindowControls)
+                  const SizedBox(width: kWindowControlsWidth),
               ],
             ),
           ),

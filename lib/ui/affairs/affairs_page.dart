@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_controller.dart';
+import '../window_controls.dart';
 import '../../core/transport.dart';
 import '../../platform/web_page.dart';
 import 'affair_form_page.dart';
@@ -242,6 +243,8 @@ class _AffairsPageState extends State<AffairsPage> {
             onPressed: _load,
             icon: const Icon(Icons.refresh),
           ),
+          if (useCustomWindowControls)
+            const SizedBox(width: kWindowControlsWidth),
           const SizedBox(width: 4),
         ],
       ),
