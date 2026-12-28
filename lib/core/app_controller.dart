@@ -414,6 +414,13 @@ class AppController extends ChangeNotifier {
   }
 
   /// 三态循环：跟随系统 → 浅色 → 深色 → 跟随系统。
+  void setThemeMode(AppThemeMode mode) {
+    themeMode = mode;
+    themeModeNotifier.value = mode;
+    _persistUi();
+    notifyListeners();
+  }
+
   void cycleTheme() {
     themeMode = switch (themeMode) {
       AppThemeMode.system => AppThemeMode.light,

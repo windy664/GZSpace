@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_controller.dart';
 import '../platform/auth_image.dart';
 import '../core/local_store.dart';
-import 'connection_dialog.dart';
+import 'preferences_page.dart';
 
 /// 最左侧图标栏：只放图标，最小化视觉噪音（Codex 风格）。
 class IconRail extends StatelessWidget {
@@ -95,9 +95,9 @@ class IconRail extends StatelessWidget {
           _RailButton(
             icon: Icons.settings_outlined,
             selectedIcon: Icons.settings,
-            tooltip: '连接设置',
+            tooltip: '首选项',
             selected: false,
-            onTap: () => showConnectionDialog(context, controller),
+            onTap: () => openPreferences(context, controller),
           ),
           _AccountButton(controller: controller),
           const SizedBox(height: 10),
