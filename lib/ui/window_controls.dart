@@ -10,7 +10,6 @@ import 'package:window_manager/window_manager.dart';
 bool get useCustomWindowControls => !kIsWeb && Platform.isLinux;
 
 /// 给页面标题栏预留的右侧空间（三个按钮 + 边距）。
-const double kWindowControlsWidth = 100;
 
 class WindowControls extends StatefulWidget {
   const WindowControls({

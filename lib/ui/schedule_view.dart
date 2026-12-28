@@ -426,7 +426,7 @@ class _ScheduleViewState extends State<ScheduleView> {
             icon: const Icon(Icons.add),
           ),
           if (useCustomWindowControls)
-            const SizedBox(width: kWindowControlsWidth),
+            const WindowControls(padding: EdgeInsets.zero),
           const SizedBox(width: 4),
         ],
       ),

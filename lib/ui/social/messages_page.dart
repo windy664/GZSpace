@@ -1092,6 +1092,7 @@ class _MessagesPageState extends State<MessagesPage> {
             conversationKey: _key,
             baseUrl: widget.controller.baseUrl,
             token: widget.controller.token,
+            showWindowControls: !wide || !_narrowThread,
             loading: _loadingPlatforms || _loadingConversations,
             error: _error,
             offline:
@@ -1121,6 +1122,7 @@ class _MessagesPageState extends State<MessagesPage> {
             sending: _sending,
             baseUrl: widget.controller.baseUrl,
             token: widget.controller.token,
+            showWindowControls: wide || _narrowThread,
             input: _input,
             scroll: _scroll,
             isMine: _isMine,
@@ -1246,6 +1248,7 @@ class _ConversationPane extends StatelessWidget {
     required this.conversationKey,
     required this.baseUrl,
     required this.token,
+    required this.showWindowControls,
     required this.loading,
     required this.error,
     required this.offline,
@@ -1263,6 +1266,7 @@ class _ConversationPane extends StatelessWidget {
   final String Function(MessageConversation) conversationKey;
   final String baseUrl;
   final String token;
+  final bool showWindowControls;
   final bool loading;
   final String? error;
   final bool offline;
@@ -1321,8 +1325,8 @@ class _ConversationPane extends StatelessWidget {
                       icon: const Icon(Icons.add, size: 18),
                     ),
                   ),
-                  if (useCustomWindowControls)
-                    const SizedBox(width: kWindowControlsWidth),
+                  if (showWindowControls && useCustomWindowControls)
+                    const WindowControls(padding: EdgeInsets.zero),
                 ],
               ),
             ),
@@ -1535,6 +1539,7 @@ class _ThreadPane extends StatefulWidget {
     required this.sending,
     required this.baseUrl,
     required this.token,
+    required this.showWindowControls,
     required this.input,
     required this.scroll,
     required this.isMine,
@@ -1559,6 +1564,7 @@ class _ThreadPane extends StatefulWidget {
   final bool sending;
   final String baseUrl;
   final String token;
+  final bool showWindowControls;
   final TextEditingController input;
   final ScrollController scroll;
   final bool Function(MsgMessage) isMine;
@@ -1670,13 +1676,23 @@ class _ThreadPaneState extends State<_ThreadPane> {
     final theme = Theme.of(context);
     final conversation = widget.conversation;
     if (conversation == null) {
-      return Center(
-        child: Text(
-          '选择左侧一个会话',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+      return Stack(
+        children: [
+          Center(
+            child: Text(
+              '选择左侧一个会话',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
           ),
-        ),
+          if (widget.showWindowControls && useCustomWindowControls)
+            const Positioned(
+              top: 0,
+              right: 0,
+              child: WindowControls(padding: EdgeInsets.zero),
+            ),
+        ],
       );
     }
     final caps = widget.platform?.capabilities ?? const MessageCapabilities();
@@ -1755,8 +1771,8 @@ class _ThreadPaneState extends State<_ThreadPane> {
                     ),
                   ),
                 ),
-                if (useCustomWindowControls)
-                  const SizedBox(width: kWindowControlsWidth),
+                if (widget.showWindowControls && useCustomWindowControls)
+                  const WindowControls(padding: EdgeInsets.zero),
               ],
             ),
           ),

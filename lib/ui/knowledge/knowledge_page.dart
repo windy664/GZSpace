@@ -646,13 +646,23 @@ class _MarkdownEditorState extends State<_MarkdownEditor> {
     final theme = Theme.of(context);
     final node = widget.node;
     if (node == null) {
-      return Center(
-        child: Text(
-          '从左边选一篇笔记',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+      return Stack(
+        children: [
+          Center(
+            child: Text(
+              '从左边选一篇笔记',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
           ),
-        ),
+          if (useCustomWindowControls)
+            const Positioned(
+              top: 4,
+              right: 0,
+              child: WindowControls(padding: EdgeInsets.zero),
+            ),
+        ],
       );
     }
 
@@ -698,7 +708,7 @@ class _MarkdownEditorState extends State<_MarkdownEditor> {
                 icon: const Icon(Icons.save_alt, size: 18),
               ),
               if (useCustomWindowControls)
-                const SizedBox(width: kWindowControlsWidth),
+                const WindowControls(padding: EdgeInsets.zero),
             ],
           ),
         ),

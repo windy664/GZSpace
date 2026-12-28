@@ -244,7 +244,7 @@ class _AffairsPageState extends State<AffairsPage> {
             icon: const Icon(Icons.refresh),
           ),
           if (useCustomWindowControls)
-            const SizedBox(width: kWindowControlsWidth),
+            const WindowControls(padding: EdgeInsets.zero),
           const SizedBox(width: 4),
         ],
       ),
