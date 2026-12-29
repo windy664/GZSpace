@@ -23,8 +23,24 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage>
+    with SingleTickerProviderStateMixin {
   int _index = 0;
+  late final AnimationController _pageAnim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 160),
+    reverseDuration: const Duration(milliseconds: 100),
+    value: 1,
+  );
+  late final Animation<double> _pageOpacity = CurvedAnimation(
+    parent: _pageAnim,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
+  );
+  late final Animation<Offset> _pageSlide = Tween<Offset>(
+    begin: const Offset(0.012, 0),
+    end: Offset.zero,
+  ).animate(_pageOpacity);
   StreamSubscription<Uri>? _links;
   final _appLinks = AppLinks();
 
@@ -54,7 +70,28 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _links?.cancel();
+    _pageAnim.dispose();
     super.dispose();
+  }
+
+  /// 页面切换：先淡出当前页，再换 IndexedStack 的 index，最后淡入。
+  /// IndexedStack 保留所有页面 State，不会因为动画丢滚动位置。
+  Future<void> _selectPage(int next) async {
+    if (next == _index) return;
+    await _pageAnim.reverse();
+    if (!mounted) return;
+    setState(() => _index = next);
+    await _pageAnim.forward();
+  }
+
+  Widget _pageStack(List<Widget> pages) {
+    return FadeTransition(
+      opacity: _pageOpacity,
+      child: SlideTransition(
+        position: _pageSlide,
+        child: IndexedStack(index: _index, children: pages),
+      ),
+    );
   }
 
   void _handleLink(Uri uri) {
@@ -64,7 +101,7 @@ class _HomePageState extends State<HomePage> {
         : (uri.pathSegments.isEmpty ? '' : uri.pathSegments.first);
     final index = _deepLinkPages[target];
     if (index == null) return;
-    setState(() => _index = index);
+    _selectPage(index);
   }
 
   @override
@@ -101,7 +138,7 @@ class _HomePageState extends State<HomePage> {
                     IconRail(
                       controller: controller,
                       index: _index,
-                      onSelect: (value) => setState(() => _index = value),
+                      onSelect: _selectPage,
                     ),
                     if (showSidebar) ...[
                       SizedBox(
@@ -114,18 +151,17 @@ class _HomePageState extends State<HomePage> {
                     ],
                     Expanded(
                       // 保住各页 State：切走聊天不再丢内存缓存。
-                      child: IndexedStack(index: _index, children: pages),
+                      child: _pageStack(pages),
                     ),
                   ],
                 ),
               );
             }
             return Scaffold(
-              body: IndexedStack(index: _index, children: pages),
+              body: _pageStack(pages),
               bottomNavigationBar: NavigationBar(
                 selectedIndex: _index,
-                onDestinationSelected: (value) =>
-                    setState(() => _index = value),
+                onDestinationSelected: _selectPage,
                 destinations: [
                   const NavigationDestination(
                     icon: Icon(Icons.forum_outlined),
@@ -177,37 +213,37 @@ class _HomePageState extends State<HomePage> {
               LogicalKeyboardKey.digit1,
               control: true,
             ): () =>
-                setState(() => _index = 0),
+                _selectPage(0),
             const SingleActivator(
               LogicalKeyboardKey.digit2,
               control: true,
             ): () =>
-                setState(() => _index = 1),
+                _selectPage(1),
             const SingleActivator(
               LogicalKeyboardKey.digit3,
               control: true,
             ): () =>
-                setState(() => _index = 2),
+                _selectPage(2),
             const SingleActivator(
               LogicalKeyboardKey.digit4,
               control: true,
             ): () =>
-                setState(() => _index = 3),
+                _selectPage(3),
             const SingleActivator(
               LogicalKeyboardKey.digit5,
               control: true,
             ): () =>
-                setState(() => _index = 4),
+                _selectPage(4),
             const SingleActivator(LogicalKeyboardKey.digit1, meta: true): () =>
-                setState(() => _index = 0),
+                _selectPage(0),
             const SingleActivator(LogicalKeyboardKey.digit2, meta: true): () =>
-                setState(() => _index = 1),
+                _selectPage(1),
             const SingleActivator(LogicalKeyboardKey.digit3, meta: true): () =>
-                setState(() => _index = 2),
+                _selectPage(2),
             const SingleActivator(LogicalKeyboardKey.digit4, meta: true): () =>
-                setState(() => _index = 3),
+                _selectPage(3),
             const SingleActivator(LogicalKeyboardKey.digit5, meta: true): () =>
-                setState(() => _index = 4),
+                _selectPage(4),
           },
           child: Focus(autofocus: true, child: body),
         );

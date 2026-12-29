@@ -37,9 +37,9 @@ class ImageThemeExtractor {
     if (cached != null) return cached;
     final data = await rootBundle.load(asset);
     final palette = await PaletteGenerator.fromImageProvider(
-      AssetImage(asset),
+      ResizeImage(AssetImage(asset), width: 240),
       maximumColorCount: 24,
-      runInIsolate: true,
+      runInIsolate: false,
       filters: const [],
       timeout: Duration.zero,
     );
@@ -57,9 +57,9 @@ class ImageThemeExtractor {
     if (cached != null) return cached;
     final bytes = await file.readAsBytes();
     final palette = await PaletteGenerator.fromImageProvider(
-      FileImage(file),
+      ResizeImage(FileImage(file), width: 240),
       maximumColorCount: 24,
-      runInIsolate: true,
+      runInIsolate: false,
       filters: const [],
       timeout: Duration.zero,
     );

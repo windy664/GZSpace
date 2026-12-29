@@ -80,8 +80,8 @@ class GzBackdrop extends StatelessWidget {
           Image.file(
             File(extension.filePath!),
             fit: BoxFit.cover,
-            cacheWidth: 1920,
-            filterQuality: FilterQuality.medium,
+            cacheWidth: 1280,
+            filterQuality: FilterQuality.low,
             errorBuilder: (_, _, _) =>
                 ColoredBox(color: theme.colorScheme.surface),
           )
@@ -89,8 +89,8 @@ class GzBackdrop extends StatelessWidget {
           Image.asset(
             extension.asset,
             fit: BoxFit.cover,
-            cacheWidth: 1920,
-            filterQuality: FilterQuality.medium,
+            cacheWidth: 1280,
+            filterQuality: FilterQuality.low,
             errorBuilder: (_, _, _) =>
                 ColoredBox(color: theme.colorScheme.surface),
           ),

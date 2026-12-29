@@ -107,15 +107,20 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
               // 默认白天模式（不跟随系统），夜间主题留着备用。
               theme: _buildTheme(seed, Brightness.light, imageTheme),
               darkTheme: _buildTheme(seed, Brightness.dark, imageTheme),
-              themeMode: switch (mode) {
-                AppThemeMode.light => ThemeMode.light,
-                AppThemeMode.dark => ThemeMode.dark,
-                AppThemeMode.system => ThemeMode.system,
-              },
+              themeMode: imageTheme == null
+                  ? switch (mode) {
+                      AppThemeMode.light => ThemeMode.light,
+                      AppThemeMode.dark => ThemeMode.dark,
+                      AppThemeMode.system => ThemeMode.system,
+                    }
+                  : imageTheme.brightness == 'dark'
+                  ? ThemeMode.dark
+                  : ThemeMode.light,
               builder: (context, child) => Stack(
                 fit: StackFit.expand,
                 children: [
-                  const GzBackdrop(),
+                  // 背景图单独缓存成一层，内容刷新时不要反复重绘整张图。
+                  const RepaintBoundary(child: GzBackdrop()),
                   Positioned.fill(child: child ?? const SizedBox.shrink()),
                 ],
               ),
