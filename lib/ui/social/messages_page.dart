@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_controller.dart';
 import '../window_controls.dart';
+import '../document_preview_page.dart';
 import '../../core/avatar_proxy.dart';
 import '../../core/messages_disk_cache.dart';
 import '../../core/messages_models.dart';
@@ -2446,6 +2447,19 @@ class _MediaContent extends StatelessWidget {
   Future<void> _openMedia(BuildContext context) async {
     final media = message.media!;
     final headers = {if (token.isNotEmpty) 'Authorization': 'Bearer $token'};
+    // Office / PDF 直接在应用内预览；其它文件仍交给系统打开。
+    if (isPreviewableDocument(media.name, media.mime)) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => DocumentPreviewPage(
+            url: media.url(baseUrl),
+            name: media.name.isEmpty ? '文档预览' : media.name,
+            headers: headers,
+          ),
+        ),
+      );
+      return;
+    }
     final action = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
