@@ -34,9 +34,8 @@ void main() {
     expect(palette.tertiary & 0xFF000000, 0xFF000000);
     expect(palette.lightOverlay, inInclusiveRange(0.05, 0.85));
     expect(palette.darkOverlay, inInclusiveRange(0.3, 0.85));
-    expect(palette.brightness, Brightness.light);
+    expect(palette.brightness, Brightness.dark);
     expect(palette.blur, greaterThan(0));
-    expect(palette.brightness, Brightness.light);
     expect({palette.primary, palette.secondary, palette.tertiary}.length, 3);
   });
 

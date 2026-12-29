@@ -69,7 +69,7 @@ class ImageThemeExtractor {
     return theme;
   }
 
-  static Future<({double p05, double p95})> _luminanceStats(
+  static Future<({double p05, double p95, double mean})> _luminanceStats(
     Uint8List data,
   ) async {
     final codec = await ui.instantiateImageCodec(data, targetWidth: 160);
@@ -77,31 +77,29 @@ class ImageThemeExtractor {
     final image = frame.image;
     final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
     image.dispose();
-    if (bytes == null) return (p05: 0.5, p95: 0.5);
+    if (bytes == null) return (p05: 0.5, p95: 0.5, mean: 0.5);
     final values = <double>[];
+    var perceivedTotal = 0.0;
     for (var i = 0; i + 3 < bytes.lengthInBytes; i += 4) {
       if (bytes.getUint8(i + 3) < 128) continue;
-      values.add(
-        relativeLuminance(
-          Color.fromARGB(
-            255,
-            bytes.getUint8(i),
-            bytes.getUint8(i + 1),
-            bytes.getUint8(i + 2),
-          ),
-        ),
-      );
+      final r = bytes.getUint8(i);
+      final g = bytes.getUint8(i + 1);
+      final b = bytes.getUint8(i + 2);
+      values.add(relativeLuminance(Color.fromARGB(255, r, g, b)));
+      perceivedTotal += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
     }
-    if (values.isEmpty) return (p05: 0.5, p95: 0.5);
+    if (values.isEmpty) return (p05: 0.5, p95: 0.5, mean: 0.5);
     values.sort();
     double at(double p) =>
         values[((values.length - 1) * p).round().clamp(0, values.length - 1)];
-    return (p05: at(0.05), p95: at(0.95));
+    // 用 gamma 编码后的感知亮度判断“亮图/暗图”，不用线性 WCAG 亮度。
+    final mean = perceivedTotal / values.length;
+    return (p05: at(0.05), p95: at(0.95), mean: mean);
   }
 
   static ExtractedImageTheme _fromPalette(
     PaletteGenerator palette,
-    ({double p05, double p95}) luma,
+    ({double p05, double p95, double mean}) luma,
   ) {
     final colors = [
       for (final item in palette.paletteColors)
@@ -140,11 +138,8 @@ class ImageThemeExtractor {
       primary: _tone(primary, tone: 48, minChroma: 24, maxChroma: 64),
       secondary: _tone(secondary, tone: 55, minChroma: 16, maxChroma: 44),
       tertiary: _tone(tertiary, tone: 58, minChroma: 20, maxChroma: 52),
-      // 哪种遮罩需要更低的 alpha，就用哪种：
-      // 亮图通常白雾 + 深色字更省，暗图通常黑雾 + 浅色字更省。
-      brightness: lightOverlay <= darkOverlay
-          ? Brightness.light
-          : Brightness.dark,
+      // 反衬：亮图用黑雾 + 浅色字，暗图用白雾 + 深色字。
+      brightness: luma.mean >= 0.5 ? Brightness.dark : Brightness.light,
       lightOverlay: lightOverlay,
       darkOverlay: darkOverlay,
       blur: 4,

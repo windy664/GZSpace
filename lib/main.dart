@@ -48,10 +48,21 @@ class GzSpaceApp extends StatefulWidget {
 }
 
 class _GzSpaceAppState extends State<GzSpaceApp> {
+  bool _themeRefreshStarted = false;
+
   @override
   void initState() {
     super.initState();
-    widget.controller.bootstrap().then((_) => _refreshImageTheme());
+    widget.controller.addListener(_onControllerChanged);
+    widget.controller.bootstrap();
+  }
+
+  /// 恢复出图片主题后立刻重算，不等网络 refreshAll 跑完。
+  void _onControllerChanged() {
+    if (_themeRefreshStarted) return;
+    if (widget.controller.imageTheme == null) return;
+    _themeRefreshStarted = true;
+    _refreshImageTheme();
   }
 
   /// 图片主题的参数升级后，启动时自动按新算法重算一次，老配置不用手动重选。
@@ -75,7 +86,8 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
         darkOverlay: palette.darkOverlay,
         blur: palette.blur,
       );
-      if (next.lightOverlay != active.lightOverlay ||
+      if (next.brightness != active.brightness ||
+          next.lightOverlay != active.lightOverlay ||
           next.darkOverlay != active.darkOverlay ||
           next.primary != active.primary ||
           next.secondary != active.secondary ||
@@ -89,6 +101,7 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     widget.controller.dispose();
     super.dispose();
   }
