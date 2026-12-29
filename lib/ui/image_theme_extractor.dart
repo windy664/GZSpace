@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:material_color_utilities/material_color_utilities.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:palette_generator_plus/palette_generator_plus.dart';
 
 class ExtractedImageTheme {
   const ExtractedImageTheme({
@@ -21,9 +23,7 @@ class ExtractedImageTheme {
   final double blur;
 }
 
-/// 从背景图提取主色，再用 HCT 做适合 UI 的色调映射。
-///
-/// 取色在缩小到 160px 的图上做，避免 4800×2700 原图卡住主线程。
+/// 用 palette_generator_plus 取色，用 WCAG 对比度反推遮罩强度。
 class ImageThemeExtractor {
   ImageThemeExtractor._();
 
@@ -32,200 +32,155 @@ class ImageThemeExtractor {
   static Future<ExtractedImageTheme> fromAsset(String asset) async {
     final cached = _cache[asset];
     if (cached != null) return cached;
-    final data = await rootBundle.load(asset);
-    final theme = await extractImageThemeFromBytes(data.buffer.asUint8List());
+    final palette = await PaletteGenerator.fromImageProvider(
+      AssetImage(asset),
+      maximumColorCount: 24,
+      runInIsolate: true,
+      filters: const [],
+      timeout: Duration.zero,
+    );
+    final luma = await _luminanceStats(asset);
+    final theme = _fromPalette(palette, luma);
     _cache[asset] = theme;
     return theme;
   }
 
-  static double hueDelta(double a, double b) {
-    final delta = (a - b).abs() % 360;
-    return delta > 180 ? 360 - delta : delta;
+  static Future<({double p05, double p95})> _luminanceStats(
+    String asset,
+  ) async {
+    final data = await rootBundle.load(asset);
+    final codec = await ui.instantiateImageCodec(
+      data.buffer.asUint8List(),
+      targetWidth: 160,
+    );
+    final frame = await codec.getNextFrame();
+    final image = frame.image;
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    image.dispose();
+    if (bytes == null) return (p05: 0.5, p95: 0.5);
+    final values = <double>[];
+    for (var i = 0; i + 3 < bytes.lengthInBytes; i += 4) {
+      if (bytes.getUint8(i + 3) < 128) continue;
+      values.add(
+        relativeLuminance(
+          Color.fromARGB(
+            255,
+            bytes.getUint8(i),
+            bytes.getUint8(i + 1),
+            bytes.getUint8(i + 2),
+          ),
+        ),
+      );
+    }
+    if (values.isEmpty) return (p05: 0.5, p95: 0.5);
+    values.sort();
+    double at(double p) =>
+        values[((values.length - 1) * p).round().clamp(0, values.length - 1)];
+    return (p05: at(0.05), p95: at(0.95));
   }
 
-  static int toneColor(
-    int argb, {
+  static ExtractedImageTheme _fromPalette(
+    PaletteGenerator palette,
+    ({double p05, double p95}) luma,
+  ) {
+    final colors = [
+      for (final item in palette.paletteColors)
+        if (item.color.a > 0.5) item.color,
+    ];
+    if (colors.isEmpty) return _fallback();
+
+    final primary =
+        palette.vibrantColor?.color ??
+        palette.dominantColor?.color ??
+        colors.first;
+    final secondary =
+        palette.mutedColor?.color ??
+        palette.darkMutedColor?.color ??
+        _deriveHue(primary, 120);
+    final tertiary =
+        palette.lightVibrantColor?.color ??
+        palette.lightMutedColor?.color ??
+        _deriveHue(primary, 240);
+
+    // 用图片真实亮度分位数 + WCAG 4.5:1 反推遮罩，而不是手调目标值。
+    final lightOverlay = _minimumScrim(
+      imageLuminance: luma.p05,
+      whiteScrim: true,
+      textLuminance: relativeLuminance(const Color(0xFF1C1B1F)),
+      target: WcagLevel.aa.minimumContrast,
+    ).clamp(0.08, 0.85);
+    final darkOverlay = _minimumScrim(
+      imageLuminance: luma.p95,
+      whiteScrim: false,
+      textLuminance: relativeLuminance(const Color(0xFFE6E1E5)),
+      target: WcagLevel.aa.minimumContrast,
+    ).clamp(0.30, 0.88);
+
+    return ExtractedImageTheme(
+      primary: _tone(primary, tone: 48, minChroma: 24, maxChroma: 64),
+      secondary: _tone(secondary, tone: 55, minChroma: 16, maxChroma: 44),
+      tertiary: _tone(tertiary, tone: 58, minChroma: 20, maxChroma: 52),
+      lightOverlay: lightOverlay,
+      darkOverlay: darkOverlay,
+      blur: 4,
+    );
+  }
+
+  static Color _deriveHue(Color base, double delta) {
+    final hct = Hct.fromInt(base.toARGB32());
+    return Color(
+      Hct.from((hct.hue + delta) % 360, hct.chroma.clamp(20, 60), 55).toInt(),
+    );
+  }
+
+  static int _tone(
+    Color color, {
     required double tone,
     required double minChroma,
     required double maxChroma,
   }) {
-    final hct = Hct.fromInt(argb);
-    final chroma = hct.chroma.clamp(minChroma, maxChroma);
-    return Hct.from(hct.hue, chroma, tone).toInt();
-  }
-}
-
-/// 实际解码 + 量化入口；分离出来方便以后改成 isolate。
-Future<ExtractedImageTheme> extractImageThemeFromBytes(Uint8List bytes) async {
-  final codec = await ui.instantiateImageCodec(bytes, targetWidth: 160);
-  final frame = await codec.getNextFrame();
-  final image = frame.image;
-  final width = image.width;
-  final height = image.height;
-  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-  image.dispose();
-  if (data == null) {
-    return const ExtractedImageTheme(
-      primary: 0xFF4F7FD1,
-      secondary: 0xFFC77FA6,
-      tertiary: 0xFF36A9D8,
-      lightOverlay: 0.45,
-      darkOverlay: 0.65,
-      blur: 4,
-    );
-  }
-  final pixels = <int>[];
-  final lumas = <double>[];
-  var lumaTotal = 0.0;
-  var lumaCount = 0;
-  for (var i = 0; i + 3 < data.lengthInBytes; i += 4) {
-    final r = data.getUint8(i);
-    final g = data.getUint8(i + 1);
-    final b = data.getUint8(i + 2);
-    final a = data.getUint8(i + 3);
-    if (a < 128) continue;
-    final argb = (a << 24) | (r << 16) | (g << 8) | b;
-    pixels.add(argb);
-    final luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-    lumas.add(luma);
-    lumaTotal += luma;
-    lumaCount++;
-  }
-  if (pixels.isEmpty) {
-    return const ExtractedImageTheme(
-      primary: 0xFF4F7FD1,
-      secondary: 0xFFC77FA6,
-      tertiary: 0xFF36A9D8,
-      lightOverlay: 0.45,
-      darkOverlay: 0.65,
-      blur: 4,
-    );
+    final hct = Hct.fromInt(color.toARGB32());
+    return Hct.from(
+      hct.hue,
+      hct.chroma.clamp(minChroma, maxChroma),
+      tone,
+    ).toInt();
   }
 
-  final quantized = await QuantizerCelebi().quantize(pixels, 28);
-  final ranked = Score.score(quantized.colorToCount, desired: 16);
-  final candidates = <({int argb, double hue, double chroma, double tone})>[];
-  for (final argb in ranked) {
-    final hct = Hct.fromInt(argb);
-    if (hct.chroma < 8 || hct.tone < 12 || hct.tone > 92) continue;
-    candidates.add((
-      argb: argb,
-      hue: hct.hue,
-      chroma: hct.chroma,
-      tone: hct.tone,
-    ));
-  }
-  if (candidates.isEmpty) {
-    return ExtractedImageTheme(
-      primary: 0xFF4F7FD1,
-      secondary: 0xFFC77FA6,
-      tertiary: 0xFF36A9D8,
-      lightOverlay: (lumaTotal / lumaCount) > 0.6 ? 0.30 : 0.45,
-      darkOverlay: 0.65,
-      blur: 4,
-    );
-  }
-
-  // Score 只保留“适合当主色”的少数颜色，容易漏掉画面里的点缀色。
-  // 第三色从全部量化色里挑：色相离主/次足够远，且有一定像素占比。
-  final allCandidates =
-      <({int argb, double hue, double chroma, double tone, int population})>[];
-  for (final entry in quantized.colorToCount.entries) {
-    if (entry.value < 20) continue;
-    final hct = Hct.fromInt(entry.key);
-    if (hct.chroma < 12 || hct.tone < 20 || hct.tone > 95) continue;
-    allCandidates.add((
-      argb: entry.key,
-      hue: hct.hue,
-      chroma: hct.chroma,
-      tone: hct.tone,
-      population: entry.value,
-    ));
-  }
-
-  final primary = candidates.first;
-  var secondary = candidates
-      .skip(1)
-      .where((item) => ImageThemeExtractor.hueDelta(item.hue, primary.hue) > 28)
-      .firstOrNull;
-  secondary ??= candidates.skip(1).firstOrNull;
-  final secondaryColor =
-      secondary ?? (argb: 0xFFC77FA6, hue: 330.0, chroma: 30.0, tone: 55.0);
-  final tertiaryPool =
-      allCandidates
-          .where(
-            (item) =>
-                ImageThemeExtractor.hueDelta(item.hue, primary.hue) > 35 &&
-                ImageThemeExtractor.hueDelta(item.hue, secondaryColor.hue) > 35,
-          )
-          .toList()
-        ..sort((a, b) => b.chroma.compareTo(a.chroma));
-  final tertiaryColor =
-      tertiaryPool.firstOrNull ??
-      (
-        argb: Hct.from((primary.hue + 120) % 360, 40, 55).toInt(),
-        hue: (primary.hue + 120) % 360,
-        chroma: 40.0,
-        tone: 55.0,
-        population: 0,
-      );
-
-  // 用亮度分位数而不是平均值，避免被大面积亮天空/暗树丛骗到。
-  final sorted = [...lumas]..sort();
-  double percentile(double p) =>
-      sorted[((sorted.length - 1) * p).round().clamp(0, sorted.length - 1)];
-  final p05 = percentile(0.05);
-  final p95 = percentile(0.95);
-
-  // 边缘密度：画面越碎，需要多压一点。
-  var edge = 0.0;
-  var edgeCount = 0;
-  if (width > 1 && height > 1) {
-    for (var y = 0; y < height; y++) {
-      for (var x = 1; x < width; x++) {
-        final i = y * width + x;
-        final j = i - 1;
-        if (i >= lumas.length || j >= lumas.length) continue;
-        edge += (lumas[i] - lumas[j]).abs();
-        edgeCount++;
+  /// 二分找最低遮罩 alpha，使合成背景与文字的对比度达到 WCAG 目标。
+  ///
+  /// 遮罩是纯白/纯黑，因此只依赖亮度，不需要把颜色重新合成。
+  static double _minimumScrim({
+    required double imageLuminance,
+    required bool whiteScrim,
+    required double textLuminance,
+    required double target,
+  }) {
+    var low = 0.0;
+    var high = 1.0;
+    for (var i = 0; i < 24; i++) {
+      final mid = (low + high) / 2;
+      final background = whiteScrim
+          ? mid + (1 - mid) * imageLuminance
+          : (1 - mid) * imageLuminance;
+      final a = textLuminance + 0.05;
+      final b = background + 0.05;
+      final ratio = a > b ? a / b : b / a;
+      if (ratio >= target) {
+        high = mid;
+      } else {
+        low = mid;
       }
     }
+    return high.clamp(0.0, 1.0);
   }
-  final edgeDensity = edgeCount == 0 ? 0.0 : edge / edgeCount;
-  final busy = ((edgeDensity - 0.015) / 0.04).clamp(0.0, 1.0) * 0.05;
 
-  final lightOverlay = ((0.55 - p05) / (1 - p05) + busy).clamp(0.12, 0.78);
-  final darkOverlay = ((p95 - 0.32) / p95 + busy).clamp(0.50, 0.80);
-
-  return ExtractedImageTheme(
-    primary: ImageThemeExtractor.toneColor(
-      primary.argb,
-      tone: 48,
-      minChroma: 24,
-      maxChroma: 64,
-    ),
-    secondary: ImageThemeExtractor.toneColor(
-      secondaryColor.argb,
-      tone: 55,
-      minChroma: 16,
-      maxChroma: 44,
-    ),
-    tertiary: ImageThemeExtractor.toneColor(
-      tertiaryColor.argb,
-      tone: 58,
-      minChroma: 22,
-      maxChroma: 52,
-    ),
-    lightOverlay: lightOverlay,
-    darkOverlay: darkOverlay,
+  static ExtractedImageTheme _fallback() => const ExtractedImageTheme(
+    primary: 0xFF4F7FD1,
+    secondary: 0xFFC77FA6,
+    tertiary: 0xFF36A9D8,
+    lightOverlay: 0.45,
+    darkOverlay: 0.65,
     blur: 4,
   );
-}
-
-extension _FirstOrNull<T> on Iterable<T> {
-  T? get firstOrNull {
-    final iterator = this.iterator;
-    if (!iterator.moveNext()) return null;
-    return iterator.current;
-  }
 }

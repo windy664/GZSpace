@@ -9,6 +9,7 @@ import 'core/app_controller.dart';
 import 'core/image_theme.dart';
 import 'platform/notifications.dart';
 import 'ui/backdrop.dart';
+import 'ui/image_theme_extractor.dart';
 import 'ui/home_page.dart';
 
 Future<void> main() async {
@@ -50,7 +51,36 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
   @override
   void initState() {
     super.initState();
-    widget.controller.bootstrap();
+    widget.controller.bootstrap().then((_) => _refreshImageTheme());
+  }
+
+  /// 图片主题的参数升级后，启动时自动按新算法重算一次，老配置不用手动重选。
+  Future<void> _refreshImageTheme() async {
+    final active = widget.controller.imageTheme;
+    if (active == null) return;
+    try {
+      final palette = await ImageThemeExtractor.fromAsset(active.asset);
+      final next = ImageThemeSelection(
+        id: active.id,
+        name: active.name,
+        asset: active.asset,
+        primary: palette.primary,
+        secondary: palette.secondary,
+        tertiary: palette.tertiary,
+        lightOverlay: palette.lightOverlay,
+        darkOverlay: palette.darkOverlay,
+        blur: palette.blur,
+      );
+      if (next.lightOverlay != active.lightOverlay ||
+          next.darkOverlay != active.darkOverlay ||
+          next.primary != active.primary ||
+          next.secondary != active.secondary ||
+          next.tertiary != active.tertiary) {
+        widget.controller.applyImageTheme(next);
+      }
+    } catch (_) {
+      // 重算失败就用已存配置，不影响启动。
+    }
   }
 
   @override
