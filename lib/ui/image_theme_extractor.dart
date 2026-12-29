@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -30,8 +31,9 @@ class ImageThemeExtractor {
   static final _cache = <String, ExtractedImageTheme>{};
 
   static Future<ExtractedImageTheme> fromAsset(String asset) async {
-    final cached = _cache[asset];
+    final cached = _cache['asset:$asset'];
     if (cached != null) return cached;
+    final data = await rootBundle.load(asset);
     final palette = await PaletteGenerator.fromImageProvider(
       AssetImage(asset),
       maximumColorCount: 24,
@@ -39,20 +41,36 @@ class ImageThemeExtractor {
       filters: const [],
       timeout: Duration.zero,
     );
-    final luma = await _luminanceStats(asset);
+    final luma = await _luminanceStats(data.buffer.asUint8List());
     final theme = _fromPalette(palette, luma);
-    _cache[asset] = theme;
+    _cache['asset:$asset'] = theme;
+    return theme;
+  }
+
+  static Future<ExtractedImageTheme> fromFile(String path) async {
+    final file = File(path);
+    final stamp = await file.lastModified();
+    final key = 'file:$path:${stamp.millisecondsSinceEpoch}';
+    final cached = _cache[key];
+    if (cached != null) return cached;
+    final bytes = await file.readAsBytes();
+    final palette = await PaletteGenerator.fromImageProvider(
+      FileImage(file),
+      maximumColorCount: 24,
+      runInIsolate: true,
+      filters: const [],
+      timeout: Duration.zero,
+    );
+    final luma = await _luminanceStats(bytes);
+    final theme = _fromPalette(palette, luma);
+    _cache[key] = theme;
     return theme;
   }
 
   static Future<({double p05, double p95})> _luminanceStats(
-    String asset,
+    Uint8List data,
   ) async {
-    final data = await rootBundle.load(asset);
-    final codec = await ui.instantiateImageCodec(
-      data.buffer.asUint8List(),
-      targetWidth: 160,
-    );
+    final codec = await ui.instantiateImageCodec(data, targetWidth: 160);
     final frame = await codec.getNextFrame();
     final image = frame.image;
     final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);

@@ -72,6 +72,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('主题'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('深色'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('深色'));
     await tester.pumpAndSettle();
     expect(controller.themeMode, AppThemeMode.dark);

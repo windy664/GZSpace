@@ -6,6 +6,7 @@ class ImageThemeSelection {
     required this.id,
     required this.name,
     required this.asset,
+    this.filePath,
     required this.primary,
     required this.secondary,
     required this.tertiary,
@@ -17,6 +18,9 @@ class ImageThemeSelection {
   final String id;
   final String name;
   final String asset;
+
+  /// 用户导入的本地图片；为空时使用 [asset]。
+  final String? filePath;
   final int primary;
   final int secondary;
   final int tertiary;
@@ -32,6 +36,7 @@ class ImageThemeSelection {
     'id': id,
     'name': name,
     'asset': asset,
+    if (filePath != null) 'file_path': filePath,
     'primary': primary,
     'secondary': secondary,
     'tertiary': tertiary,
@@ -45,6 +50,9 @@ class ImageThemeSelection {
         id: '${json['id'] ?? ''}',
         name: '${json['name'] ?? ''}',
         asset: '${json['asset'] ?? ''}',
+        filePath: (json['file_path'] as String?)?.trim().isEmpty == true
+            ? null
+            : json['file_path'] as String?,
         primary: (json['primary'] as num?)?.toInt() ?? 0xFF4F7FD1,
         secondary: (json['secondary'] as num?)?.toInt() ?? 0xFFC77FA6,
         tertiary: (json['tertiary'] as num?)?.toInt() ?? 0xFF36A9D8,

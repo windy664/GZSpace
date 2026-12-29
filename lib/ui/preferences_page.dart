@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_controller.dart';
 import '../core/image_theme.dart';
 import 'image_theme_card.dart';
+import 'imported_image_theme_card.dart';
 import 'model_icons.dart';
 import 'backdrop.dart';
 import 'zhihuishu_login_dialog.dart';
@@ -460,6 +461,8 @@ class _PreferencesPageState extends State<PreferencesPage> {
         ImageThemeCard(controller: widget.controller, preset: preset),
         const SizedBox(height: 14),
       ],
+      ImportedImageThemeCard(controller: widget.controller),
+      const SizedBox(height: 14),
       _Card(
         children: [
           _PrefRow(

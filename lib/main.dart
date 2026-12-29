@@ -59,11 +59,14 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
     final active = widget.controller.imageTheme;
     if (active == null) return;
     try {
-      final palette = await ImageThemeExtractor.fromAsset(active.asset);
+      final palette = active.filePath != null
+          ? await ImageThemeExtractor.fromFile(active.filePath!)
+          : await ImageThemeExtractor.fromAsset(active.asset);
       final next = ImageThemeSelection(
         id: active.id,
         name: active.name,
         asset: active.asset,
+        filePath: active.filePath,
         primary: palette.primary,
         secondary: palette.secondary,
         tertiary: palette.tertiary,
@@ -205,6 +208,7 @@ ThemeData _buildTheme(
       if (imageTheme != null)
         GzBackdropTheme(
           asset: imageTheme.asset,
+          filePath: imageTheme.filePath,
           lightOverlay: imageTheme.lightOverlay,
           darkOverlay: imageTheme.darkOverlay,
         ),

@@ -1,24 +1,30 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 /// 图片主题的背景参数，挂在 ThemeData.extensions 上。
 class GzBackdropTheme extends ThemeExtension<GzBackdropTheme> {
   const GzBackdropTheme({
     required this.asset,
+    this.filePath,
     required this.lightOverlay,
     required this.darkOverlay,
   });
 
   final String asset;
+  final String? filePath;
   final double lightOverlay;
   final double darkOverlay;
 
   @override
   GzBackdropTheme copyWith({
     String? asset,
+    String? filePath,
     double? lightOverlay,
     double? darkOverlay,
   }) => GzBackdropTheme(
     asset: asset ?? this.asset,
+    filePath: filePath ?? this.filePath,
     lightOverlay: lightOverlay ?? this.lightOverlay,
     darkOverlay: darkOverlay ?? this.darkOverlay,
   );
@@ -28,6 +34,7 @@ class GzBackdropTheme extends ThemeExtension<GzBackdropTheme> {
     if (other == null) return this;
     return GzBackdropTheme(
       asset: t < 0.5 ? asset : other.asset,
+      filePath: t < 0.5 ? filePath : other.filePath,
       lightOverlay: lightOverlay + (other.lightOverlay - lightOverlay) * t,
       darkOverlay: darkOverlay + (other.darkOverlay - darkOverlay) * t,
     );
@@ -69,14 +76,24 @@ class GzBackdrop extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Image.asset(
-          extension.asset,
-          fit: BoxFit.cover,
-          cacheWidth: 1920,
-          filterQuality: FilterQuality.medium,
-          errorBuilder: (_, _, _) =>
-              ColoredBox(color: theme.colorScheme.surface),
-        ),
+        if (extension.filePath != null)
+          Image.file(
+            File(extension.filePath!),
+            fit: BoxFit.cover,
+            cacheWidth: 1920,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (_, _, _) =>
+                ColoredBox(color: theme.colorScheme.surface),
+          )
+        else
+          Image.asset(
+            extension.asset,
+            fit: BoxFit.cover,
+            cacheWidth: 1920,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (_, _, _) =>
+                ColoredBox(color: theme.colorScheme.surface),
+          ),
         ColoredBox(color: tint.withValues(alpha: overlay)),
       ],
     );

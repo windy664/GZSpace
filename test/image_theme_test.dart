@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -43,6 +45,16 @@ void main() {
     expect({palette.primary, palette.secondary, palette.tertiary}.length, 3);
     expect(palette.lightOverlay, inInclusiveRange(0.05, 0.85));
     expect(palette.darkOverlay, inInclusiveRange(0.3, 0.85));
+  });
+
+  test('从本地图片文件取色', () async {
+    final dir = await Directory.systemTemp.createTemp('gzspace_theme');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/custom.webp');
+    await File(aquaMaidTheme.asset).copy(file.path);
+    final palette = await ImageThemeExtractor.fromFile(file.path);
+    expect({palette.primary, palette.secondary, palette.tertiary}.length, 3);
+    expect(palette.lightOverlay, inInclusiveRange(0.05, 0.85));
   });
 
   test('ImageThemeSelection JSON 往返', () {
