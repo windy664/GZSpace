@@ -4,6 +4,7 @@ import '../core/app_controller.dart';
 import '../platform/auth_image.dart';
 import '../core/local_store.dart';
 import 'preferences_page.dart';
+import 'zhihuishu_login_dialog.dart';
 
 /// 最左侧图标栏：只放图标，最小化视觉噪音（Codex 风格）。
 class IconRail extends StatelessWidget {
@@ -274,7 +275,11 @@ Future<void> showProfileDialog(
                 border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
+            const Divider(height: 1),
+            const SizedBox(height: 8),
+            ZhihuishuLoginTile(controller: controller),
+            const SizedBox(height: 8),
             const Align(
               alignment: Alignment.centerLeft,
               child: Text('只存在本机，用于界面显示，不做鉴权。', style: TextStyle(fontSize: 12)),

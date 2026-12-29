@@ -251,6 +251,29 @@ class HttpTransport implements Ru41Transport, AttachmentUploader {
         body: {if (p['member_id'] != null) 'member_id': p['member_id']},
         timeout: const Duration(seconds: 30),
       ),
+      'zhihuishu.login.status' => _send(
+        'GET',
+        _uri('/api/v1/zhihuishu/login/status'),
+      ),
+      'zhihuishu.login.qr' => _send(
+        'POST',
+        _uri('/api/v1/zhihuishu/login/qr'),
+        body: const {},
+      ),
+      'zhihuishu.login.qr.status' => _send(
+        'GET',
+        _uri(
+          '/api/v1/zhihuishu/login/qr/'
+          '${Uri.encodeComponent('${p['session_id']}')}',
+        ),
+      ),
+      'zhihuishu.login.qr.cancel' => _send(
+        'POST',
+        _uri(
+          '/api/v1/zhihuishu/login/qr/'
+          '${Uri.encodeComponent('${p['session_id']}')}/cancel',
+        ),
+      ),
       'affairs.tabs' => _send('GET', _uri('/api/v1/affairs/tabs')),
       'affairs.list' => _send(
         'GET',

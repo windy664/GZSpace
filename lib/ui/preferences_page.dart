@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/app_controller.dart';
 import 'model_icons.dart';
+import 'zhihuishu_login_dialog.dart';
 import 'window_controls.dart';
 
 Future<void> openPreferences(BuildContext context, AppController controller) {
@@ -842,6 +843,15 @@ class _PreferencesPageState extends State<PreferencesPage> {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 14),
+      _Card(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: ZhihuishuLoginTile(controller: controller),
           ),
         ],
       ),
