@@ -15,6 +15,7 @@ class MessageCapabilities {
     this.addMembers = false,
     this.removeMembers = false,
     this.direct = false,
+    this.peopleSearch = false,
   });
 
   final bool members;
@@ -28,6 +29,9 @@ class MessageCapabilities {
   final bool removeMembers;
   final bool direct;
 
+  /// 是否能按 id / 姓名搜索联系人（邮件平台支持）。
+  final bool peopleSearch;
+
   factory MessageCapabilities.fromJson(Map<String, dynamic> json) =>
       MessageCapabilities(
         members: json['members'] == true,
@@ -40,6 +44,7 @@ class MessageCapabilities {
         addMembers: json['add_members'] == true,
         removeMembers: json['remove_members'] == true,
         direct: json['direct'] == true,
+        peopleSearch: json['people_search'] == true,
       );
 
   Map<String, dynamic> toJson() => {
@@ -53,6 +58,7 @@ class MessageCapabilities {
     'add_members': addMembers,
     'remove_members': removeMembers,
     'direct': direct,
+    'people_search': peopleSearch,
   };
 }
 
@@ -354,6 +360,14 @@ class MsgMessage {
     };
   }
 
+  /// 邮件正文是 Markdown（`**主题**` + 正文），气泡按富文本渲染；
+  /// 聊天平台仍用纯文本，避免把用户输入的 `*` 当作格式。
+  bool get isMarkdown => platform == 'mail' && kind == 'text';
+
+  /// 会话列表预览：邮件取首个可读行（通常是主题）并去掉 Markdown 标记。
+  String get previewText =>
+      isMarkdown ? _markdownFirstLine(displayText) : displayText;
+
   factory MsgMessage.fromJson(Map<String, dynamic> json) => MsgMessage(
     platform: '${json['platform'] ?? ''}',
     id: '${json['id'] ?? ''}',
@@ -385,6 +399,28 @@ class MsgMessage {
         'mime': media!.mime,
       },
   };
+}
+
+/// 邮件 Markdown 的首个可读行：给会话列表当预览，不渲染格式标记。
+String _markdownFirstLine(String text) {
+  for (final raw in text.split('\n')) {
+    var line = raw.trim();
+    if (line.isEmpty) continue;
+    line = line.replaceAllMapped(
+      RegExp(r'!?\[([^\]]*)\]\([^)]*\)'),
+      (match) => match[1] ?? '',
+    );
+    line = line.replaceAll(RegExp(r'<[^>]*>'), '');
+    line = line.replaceAllMapped(
+      RegExp(r'\\([\\`*_{}\[\]()#+\-.!>])'),
+      (match) => match[1] ?? '',
+    );
+    line = line.replaceAll(RegExp(r'^[\s>#*+\-`~_]+'), '');
+    line = line.replaceAll(RegExp(r'[*_~`]+'), '');
+    line = line.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (line.isNotEmpty) return line;
+  }
+  return '';
 }
 
 /// TG 式历史分页：`GET .../history` 的响应对象。

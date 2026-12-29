@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -515,6 +516,14 @@ class _MessagesPageState extends State<MessagesPage> {
 
   void _inferSelf(List<MessageMember> members, {required String platformId}) {
     if (_selfIds.containsKey(platformId)) return;
+    // 后端明确的「自己」优先（邮件私聊成员表固定带 role=self，
+    // 本机资料未必与发件人显示名一致）。
+    for (final member in members) {
+      if (member.role.toLowerCase() == 'self') {
+        if (member.id.isNotEmpty) _selfIds[platformId] = member.id;
+        return;
+      }
+    }
     final profile = widget.controller.profile;
     final myAvatar = profile?.avatarUrl?.trim() ?? '';
     final byAvatar = myAvatar.isEmpty
@@ -565,7 +574,7 @@ class _MessagesPageState extends State<MessagesPage> {
   void _rememberPreview(String key, List<MsgMessage> list) {
     if (list.isEmpty) return;
     final last = list.last;
-    _previews[key] = last.displayText;
+    _previews[key] = last.previewText;
     _previewAts[key] = last.at;
   }
 
@@ -780,7 +789,7 @@ class _MessagesPageState extends State<MessagesPage> {
         if (sent.id.isNotEmpty) {
           final key = _key(conversation);
           _localStates[sent.id] = _MessageState.sent;
-          _previews[key] = sent.displayText;
+          _previews[key] = sent.previewText;
           _previewAts[key] = sent.at;
           final next = [..._messages, sent]
             ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
@@ -1084,6 +1093,19 @@ class _MessagesPageState extends State<MessagesPage> {
       body: LayoutBuilder(
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= 880;
+          final currentPlatform = _platformOf(_current);
+          final canFindPeople = currentPlatform == null
+              ? _platforms.any((p) => p.capabilities.peopleSearch)
+              : currentPlatform.capabilities.peopleSearch;
+          final findPeopleLabel = currentPlatform == null
+              ? '添加联系人'
+              : currentPlatform.capabilities.addMembers
+              ? '添加联系人'
+              : currentPlatform.id == 'mail'
+              ? '写新邮件'
+              : currentPlatform.capabilities.direct
+              ? '发起私聊'
+              : '添加联系人';
           final list = _ConversationPane(
             // 窄屏只显示列表（点进会话才全屏聊天），横向铺满。
             width: wide ? 300 : constraints.maxWidth,
@@ -1106,7 +1128,8 @@ class _MessagesPageState extends State<MessagesPage> {
               setState(() => _narrowThread = true);
             },
             onCreate: _createPlatform != null ? () => _manage('create') : null,
-            onFindPeople: _findPeople,
+            onFindPeople: canFindPeople ? _findPeople : null,
+            findPeopleLabel: findPeopleLabel,
             onRetry: _loadPlatforms,
           );
           final currentKey = _current == null ? '' : _key(_current!);
@@ -1257,6 +1280,7 @@ class _ConversationPane extends StatelessWidget {
     required this.onSelect,
     required this.onCreate,
     required this.onFindPeople,
+    required this.findPeopleLabel,
     required this.onRetry,
   });
 
@@ -1274,7 +1298,8 @@ class _ConversationPane extends StatelessWidget {
   final bool offline;
   final ValueChanged<MessageConversation> onSelect;
   final VoidCallback? onCreate;
-  final VoidCallback onFindPeople;
+  final VoidCallback? onFindPeople;
+  final String findPeopleLabel;
   final VoidCallback onRetry;
 
   Future<void> _openAddMenu(BuildContext context) async {
@@ -1289,11 +1314,12 @@ class _ConversationPane extends StatelessWidget {
           icon: Icons.group_add_outlined,
           onSelected: onCreate,
         ),
-      AppMenuEntry(
-        label: '添加联系人',
-        icon: Icons.person_add_alt,
-        onSelected: onFindPeople,
-      ),
+      if (onFindPeople != null)
+        AppMenuEntry(
+          label: findPeopleLabel,
+          icon: Icons.person_add_alt,
+          onSelected: onFindPeople,
+        ),
     ]);
   }
 

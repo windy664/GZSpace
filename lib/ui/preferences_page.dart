@@ -497,12 +497,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
                     controller.setThemeMode(value.first),
               ),
             ),
-          ] else
-            _PrefRow(
-              icon: Icons.brightness_auto_outlined,
-              title: '自动亮度',
-              subtitle: '图片主题会自动适配，不需要选择白天或黑夜。',
-            ),
+          ],
           _PrefRow(
             icon: Icons.color_lens_outlined,
             title: '强调色',
