@@ -500,12 +500,8 @@ class _PreferencesPageState extends State<PreferencesPage> {
           ] else
             _PrefRow(
               icon: Icons.brightness_auto_outlined,
-              title: '亮度',
-              subtitle: '由图片自动决定，不再手动切换明暗。',
-              trailing: Text(
-                controller.imageTheme!.brightness == 'dark' ? '深色' : '浅色',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+              title: '自动亮度',
+              subtitle: '图片主题会自动适配，不需要选择白天或黑夜。',
             ),
           _PrefRow(
             icon: Icons.color_lens_outlined,
