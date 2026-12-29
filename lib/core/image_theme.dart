@@ -10,6 +10,7 @@ class ImageThemeSelection {
     required this.primary,
     required this.secondary,
     required this.tertiary,
+    this.brightness = 'light',
     required this.lightOverlay,
     required this.darkOverlay,
     this.blur = 4,
@@ -24,6 +25,9 @@ class ImageThemeSelection {
   final int primary;
   final int secondary;
   final int tertiary;
+
+  /// 图片自动决定：light | dark。
+  final String brightness;
 
   /// 浅色模式遮罩强度（白）。
   final double lightOverlay;
@@ -40,6 +44,7 @@ class ImageThemeSelection {
     'primary': primary,
     'secondary': secondary,
     'tertiary': tertiary,
+    'brightness': brightness,
     'light_overlay': lightOverlay,
     'dark_overlay': darkOverlay,
     'blur': blur,
@@ -56,6 +61,7 @@ class ImageThemeSelection {
         primary: (json['primary'] as num?)?.toInt() ?? 0xFF4F7FD1,
         secondary: (json['secondary'] as num?)?.toInt() ?? 0xFFC77FA6,
         tertiary: (json['tertiary'] as num?)?.toInt() ?? 0xFF36A9D8,
+        brightness: json['brightness'] == 'dark' ? 'dark' : 'light',
         lightOverlay:
             ((json['light_overlay'] as num?)?.toDouble() ??
                     ((json['overlay'] as num?)?.toDouble() ?? 0.58) * 0.82)

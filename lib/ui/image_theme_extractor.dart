@@ -11,6 +11,7 @@ class ExtractedImageTheme {
     required this.primary,
     required this.secondary,
     required this.tertiary,
+    required this.brightness,
     required this.lightOverlay,
     required this.darkOverlay,
     required this.blur,
@@ -19,6 +20,7 @@ class ExtractedImageTheme {
   final int primary;
   final int secondary;
   final int tertiary;
+  final Brightness brightness;
   final double lightOverlay;
   final double darkOverlay;
   final double blur;
@@ -138,6 +140,11 @@ class ImageThemeExtractor {
       primary: _tone(primary, tone: 48, minChroma: 24, maxChroma: 64),
       secondary: _tone(secondary, tone: 55, minChroma: 16, maxChroma: 44),
       tertiary: _tone(tertiary, tone: 58, minChroma: 20, maxChroma: 52),
+      // 哪种遮罩需要更低的 alpha，就用哪种：
+      // 亮图通常白雾 + 深色字更省，暗图通常黑雾 + 浅色字更省。
+      brightness: lightOverlay <= darkOverlay
+          ? Brightness.light
+          : Brightness.dark,
       lightOverlay: lightOverlay,
       darkOverlay: darkOverlay,
       blur: 4,
@@ -197,6 +204,7 @@ class ImageThemeExtractor {
     primary: 0xFF4F7FD1,
     secondary: 0xFFC77FA6,
     tertiary: 0xFF36A9D8,
+    brightness: Brightness.light,
     lightOverlay: 0.45,
     darkOverlay: 0.65,
     blur: 4,

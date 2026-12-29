@@ -34,6 +34,9 @@ class _ImportedImageThemeCardState extends State<ImportedImageThemeCard> {
         primary: active.primary,
         secondary: active.secondary,
         tertiary: active.tertiary,
+        brightness: active.brightness == 'dark'
+            ? Brightness.dark
+            : Brightness.light,
         lightOverlay: active.lightOverlay,
         darkOverlay: active.darkOverlay,
         blur: active.blur,
@@ -78,6 +81,7 @@ class _ImportedImageThemeCardState extends State<ImportedImageThemeCard> {
           primary: palette.primary,
           secondary: palette.secondary,
           tertiary: palette.tertiary,
+          brightness: palette.brightness == Brightness.dark ? 'dark' : 'light',
           lightOverlay: palette.lightOverlay,
           darkOverlay: palette.darkOverlay,
           blur: palette.blur,

@@ -70,6 +70,7 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
         primary: palette.primary,
         secondary: palette.secondary,
         tertiary: palette.tertiary,
+        brightness: palette.brightness == Brightness.dark ? 'dark' : 'light',
         lightOverlay: palette.lightOverlay,
         darkOverlay: palette.darkOverlay,
         blur: palette.blur,

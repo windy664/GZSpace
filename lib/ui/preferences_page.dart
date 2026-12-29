@@ -465,37 +465,48 @@ class _PreferencesPageState extends State<PreferencesPage> {
       const SizedBox(height: 14),
       _Card(
         children: [
-          _PrefRow(
-            icon: Icons.brightness_6_outlined,
-            title: '主题',
-            subtitle: '跟随系统或固定使用浅色/深色。',
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-            child: SegmentedButton<AppThemeMode>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: AppThemeMode.system,
-                  label: Text('跟随系统'),
-                  icon: Icon(Icons.brightness_auto_outlined, size: 16),
-                ),
-                ButtonSegment(
-                  value: AppThemeMode.light,
-                  label: Text('浅色'),
-                  icon: Icon(Icons.light_mode_outlined, size: 16),
-                ),
-                ButtonSegment(
-                  value: AppThemeMode.dark,
-                  label: Text('深色'),
-                  icon: Icon(Icons.dark_mode_outlined, size: 16),
-                ),
-              ],
-              selected: {controller.themeMode},
-              onSelectionChanged: (value) =>
-                  controller.setThemeMode(value.first),
+          if (controller.imageTheme == null) ...[
+            _PrefRow(
+              icon: Icons.brightness_6_outlined,
+              title: '主题',
+              subtitle: '跟随系统或固定使用浅色/深色。',
             ),
-          ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: SegmentedButton<AppThemeMode>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: AppThemeMode.system,
+                    label: Text('跟随系统'),
+                    icon: Icon(Icons.brightness_auto_outlined, size: 16),
+                  ),
+                  ButtonSegment(
+                    value: AppThemeMode.light,
+                    label: Text('浅色'),
+                    icon: Icon(Icons.light_mode_outlined, size: 16),
+                  ),
+                  ButtonSegment(
+                    value: AppThemeMode.dark,
+                    label: Text('深色'),
+                    icon: Icon(Icons.dark_mode_outlined, size: 16),
+                  ),
+                ],
+                selected: {controller.themeMode},
+                onSelectionChanged: (value) =>
+                    controller.setThemeMode(value.first),
+              ),
+            ),
+          ] else
+            _PrefRow(
+              icon: Icons.brightness_auto_outlined,
+              title: '亮度',
+              subtitle: '由图片自动决定，不再手动切换明暗。',
+              trailing: Text(
+                controller.imageTheme!.brightness == 'dark' ? '深色' : '浅色',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           _PrefRow(
             icon: Icons.color_lens_outlined,
             title: '强调色',
