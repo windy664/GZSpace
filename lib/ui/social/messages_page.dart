@@ -1302,7 +1302,11 @@ class _ConversationPane extends StatelessWidget {
     final theme = Theme.of(context);
     return Container(
       width: width,
-      color: theme.colorScheme.surfaceContainerLow,
+      color: glassBackground(
+        context,
+        theme.colorScheme.surfaceContainerLow,
+        alpha: 0,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

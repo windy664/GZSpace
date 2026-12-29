@@ -118,23 +118,16 @@ ThemeData _imageThemeData(ImageThemeSelection theme, Brightness brightness) {
           blendLevel: 10,
         );
   final base = flex.colorScheme;
-  final dark = brightness == Brightness.dark;
   Color glass(Color color, double alpha) => color.withValues(alpha: alpha);
   final scheme = base.copyWith(
-    surface: glass(base.surface, dark ? 0.50 : 0.58),
-    surfaceDim: glass(base.surfaceDim, dark ? 0.44 : 0.52),
-    surfaceBright: glass(base.surfaceBright, dark ? 0.54 : 0.60),
-    surfaceContainerLowest: glass(
-      base.surfaceContainerLowest,
-      dark ? 0.44 : 0.52,
-    ),
-    surfaceContainerLow: glass(base.surfaceContainerLow, dark ? 0.50 : 0.56),
-    surfaceContainer: glass(base.surfaceContainer, dark ? 0.54 : 0.60),
-    surfaceContainerHigh: glass(base.surfaceContainerHigh, dark ? 0.62 : 0.66),
-    surfaceContainerHighest: glass(
-      base.surfaceContainerHighest,
-      dark ? 0.68 : 0.72,
-    ),
+    surface: glass(base.surface, 0.62),
+    surfaceDim: glass(base.surfaceDim, 0.55),
+    surfaceBright: glass(base.surfaceBright, 0.66),
+    surfaceContainerLowest: glass(base.surfaceContainerLowest, 0.82),
+    surfaceContainerLow: glass(base.surfaceContainerLow, 0.90),
+    surfaceContainer: glass(base.surfaceContainer, 0.90),
+    surfaceContainerHigh: glass(base.surfaceContainerHigh, 0.94),
+    surfaceContainerHighest: glass(base.surfaceContainerHighest, 0.94),
   );
   return flex.copyWith(
     colorScheme: scheme,

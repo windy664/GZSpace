@@ -108,6 +108,7 @@ class _ChatViewState extends State<ChatView> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
+    final theme = Theme.of(context);
 
     return ListenableBuilder(
       listenable: controller,
@@ -126,32 +127,44 @@ class _ChatViewState extends State<ChatView> {
                   ),
                 ),
               Expanded(
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: controller.chat.isEmpty
-                          ? _Empty(controller: controller)
-                          : _Turns(
-                              turns: controller.chat,
-                              scroll: _scroll,
-                              onRetry: (taskId) => controller.retryTask(taskId),
-                              approvals: controller.interactions
-                                  .where(
-                                    (item) => item.pending && !item.expired,
-                                  )
-                                  .toList(),
-                              onReply: controller.reply,
-                              onEdit: (text) =>
-                                  _composerKey.currentState?.setDraft(text),
-                            ),
-                    ),
-                    if (!_atBottom && controller.chat.isNotEmpty)
-                      Positioned(
-                        right: 40,
-                        bottom: 12,
-                        child: _ScrollToBottom(onTap: _jumpToBottom),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: hasImageBackdrop(context)
+                        ? theme.colorScheme.surface.withValues(
+                            alpha: theme.brightness == Brightness.dark
+                                ? 0.35
+                                : 0.40,
+                          )
+                        : Colors.transparent,
+                  ),
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: controller.chat.isEmpty
+                            ? _Empty(controller: controller)
+                            : _Turns(
+                                turns: controller.chat,
+                                scroll: _scroll,
+                                onRetry: (taskId) =>
+                                    controller.retryTask(taskId),
+                                approvals: controller.interactions
+                                    .where(
+                                      (item) => item.pending && !item.expired,
+                                    )
+                                    .toList(),
+                                onReply: controller.reply,
+                                onEdit: (text) =>
+                                    _composerKey.currentState?.setDraft(text),
+                              ),
                       ),
-                  ],
+                      if (!_atBottom && controller.chat.isNotEmpty)
+                        Positioned(
+                          right: 40,
+                          bottom: 12,
+                          child: _ScrollToBottom(onTap: _jumpToBottom),
+                        ),
+                    ],
+                  ),
                 ),
               ),
               _Composer(key: _composerKey, controller: controller),
@@ -1060,7 +1073,7 @@ class _ComposerState extends State<_Composer> {
             color: glassBackground(
               context,
               theme.colorScheme.surfaceContainerLow,
-              alpha: 0.92,
+              alpha: 0.94,
             ),
             borderRadius: BorderRadius.circular(22),
             border: Border.all(
