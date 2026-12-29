@@ -128,7 +128,7 @@ class ImageThemeExtractor {
       whiteScrim: true,
       textLuminance: relativeLuminance(const Color(0xFF1C1B1F)),
       target: WcagLevel.aa.minimumContrast,
-    ).clamp(0.08, 0.85);
+    ).clamp(0.50, 0.85);
     final darkOverlay = _minimumScrim(
       imageLuminance: luma.p95,
       whiteScrim: false,
@@ -205,7 +205,7 @@ class ImageThemeExtractor {
     secondary: 0xFFC77FA6,
     tertiary: 0xFF36A9D8,
     brightness: Brightness.light,
-    lightOverlay: 0.45,
+    lightOverlay: 0.50,
     darkOverlay: 0.65,
     blur: 4,
   );
