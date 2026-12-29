@@ -191,11 +191,16 @@ void main() {
     await _pumpTile(tester, fake);
 
     expect(find.text('已登录 · cookies'), findsOneWidget);
-    await tester.tap(find.text('重新扫码'));
+    await tester.tap(find.text('查看状态'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('智慧树已登录'), findsOneWidget);
     expect(find.textContaining('当前 cookies 有效'), findsOneWidget);
+
+    await tester.tap(find.text('重新扫码'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('请用知到 App 扫码'), findsOneWidget);
   });
 }

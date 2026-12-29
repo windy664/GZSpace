@@ -370,6 +370,8 @@ class _ZhihuishuQrDialogState extends State<_ZhihuishuQrDialog> {
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('关闭'),
         ),
+        if (loggedIn)
+          TextButton(onPressed: _startQr, child: const Text('重新扫码')),
         if (!loggedIn && !_loading && session != null)
           FilledButton(onPressed: _startQr, child: const Text('刷新二维码')),
       ],
@@ -583,7 +585,7 @@ class _ZhihuishuLoginTileState extends State<ZhihuishuLoginTile> {
                       ..showSnackBar(const SnackBar(content: Text('智慧树已登录')));
                   }
                 },
-          child: Text(loggedIn ? '重新扫码' : '登录/续期'),
+          child: Text(loggedIn ? '查看状态' : '登录/续期'),
         ),
       ],
     );
