@@ -2747,69 +2747,93 @@ class _Composer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
-      color: theme.colorScheme.surface,
+    return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
       child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              _IconButton(
-                icon: Icons.emoji_emotions_outlined,
-                tooltip: '表情',
-                onTap: onEmoji,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([focus, controller]),
+          builder: (context, _) {
+            final screen = MediaQuery.sizeOf(context).width;
+            final narrow = screen < 880;
+            final expanded =
+                narrow || focus.hasFocus || controller.text.trim().isNotEmpty;
+            final maxWidth = narrow ? screen - 32 : 760.0;
+            final width = expanded ? maxWidth : maxWidth * 0.72;
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              width: width,
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: hasImageBackdrop(context)
+                    ? theme.colorScheme.surface.withValues(
+                        alpha: theme.brightness == Brightness.dark
+                            ? 0.22
+                            : 0.28,
+                      )
+                    : theme.colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: focus.hasFocus
+                      ? theme.colorScheme.outline.withValues(alpha: 0.32)
+                      : hasImageBackdrop(context)
+                      ? theme.colorScheme.outlineVariant.withValues(alpha: 0.55)
+                      : Colors.transparent,
+                ),
               ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 40),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 4,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  _IconButton(
+                    icon: Icons.emoji_emotions_outlined,
+                    tooltip: '表情',
+                    onTap: onEmoji,
                   ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Focus(
-                    onKeyEvent: onKey,
-                    child: TextField(
-                      controller: controller,
-                      focusNode: focus,
-                      minLines: 1,
-                      maxLines: 5,
-                      textInputAction: TextInputAction.newline,
-                      style: theme.textTheme.bodyMedium,
-                      decoration: const InputDecoration(
-                        hintText: '发消息…',
-                        border: InputBorder.none,
-                        isCollapsed: true,
-                        contentPadding: EdgeInsets.symmetric(vertical: 8),
+                  const SizedBox(width: 2),
+                  Expanded(
+                    child: Focus(
+                      onKeyEvent: onKey,
+                      child: TextField(
+                        controller: controller,
+                        focusNode: focus,
+                        minLines: 1,
+                        maxLines: 5,
+                        textInputAction: TextInputAction.newline,
+                        style: theme.textTheme.bodyMedium,
+                        decoration: InputDecoration(
+                          hintText: '发消息…',
+                          border: InputBorder.none,
+                          isCollapsed: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 8,
+                          ),
+                          hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.outlineVariant,
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
+                  _IconButton(
+                    icon: Icons.attach_file,
+                    tooltip: '附件',
+                    onTap: onAttach,
+                  ),
+                  const SizedBox(width: 6),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: controller,
+                    builder: (context, value, _) => _SendButton(
+                      // 空内容时仍可点，由 _send 拦截；避免 enterText 后未 pump 测不到。
+                      enabled: !sending,
+                      filled: value.text.trim().isNotEmpty,
+                      onTap: onSend,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 4),
-              _IconButton(
-                icon: Icons.attach_file,
-                tooltip: '附件',
-                onTap: onAttach,
-              ),
-              const SizedBox(width: 6),
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: controller,
-                builder: (context, value, _) => _SendButton(
-                  // 空内容时仍可点，由 _send 拦截；避免 enterText 后未 pump 测不到。
-                  enabled: !sending,
-                  filled: value.text.trim().isNotEmpty,
-                  onTap: onSend,
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );

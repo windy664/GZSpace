@@ -456,8 +456,10 @@ class _PreferencesPageState extends State<PreferencesPage> {
       const Color(0xFF64748B),
     ];
     return [
-      ImageThemeCard(controller: widget.controller, preset: aquaMaidTheme),
-      const SizedBox(height: 14),
+      for (final preset in [aquaMaidTheme, springCampusTheme]) ...[
+        ImageThemeCard(controller: widget.controller, preset: preset),
+        const SizedBox(height: 14),
+      ],
       _Card(
         children: [
           _PrefRow(

@@ -73,3 +73,11 @@ const aquaMaidTheme = ImageThemePreset(
   asset: 'assets/themes/aqua_maid/background.webp',
   preview: 'assets/themes/aqua_maid/preview.webp',
 );
+
+const springCampusTheme = ImageThemePreset(
+  id: 'spring_campus',
+  name: '春日校园',
+  description: '粉花、白楼与远山，自动从背景提取春日配色。',
+  asset: 'assets/themes/spring_campus/background.webp',
+  preview: 'assets/themes/spring_campus/preview.webp',
+);

@@ -78,6 +78,7 @@ flutter:
     - assets/model_icons/
     - assets/themes/
     - assets/themes/aqua_maid/
+    - assets/themes/spring_campus/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

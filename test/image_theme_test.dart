@@ -35,6 +35,14 @@ void main() {
     expect({palette.primary, palette.secondary, palette.tertiary}.length, 3);
   });
 
+  test('春日校园也能自动提取三色', () async {
+    final palette = await ImageThemeExtractor.fromAsset(
+      springCampusTheme.asset,
+    );
+    expect({palette.primary, palette.secondary, palette.tertiary}.length, 3);
+    expect(palette.overlay, inInclusiveRange(0.4, 0.9));
+  });
+
   test('ImageThemeSelection JSON 往返', () {
     const theme = ImageThemeSelection(
       id: 'aqua_maid',
