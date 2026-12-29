@@ -46,26 +46,6 @@ Color glassBackground(
   double alpha = 0.78,
 }) => hasImageBackdrop(context) ? base.withValues(alpha: alpha) : base;
 
-/// 内容区玻璃底板：保证图片主题下正文仍然可读。
-class GzContentSheet extends StatelessWidget {
-  const GzContentSheet({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!hasImageBackdrop(context)) return child;
-    final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface.withValues(alpha: dark ? 0.68 : 0.76),
-      ),
-      child: child,
-    );
-  }
-}
-
 class GzBackdrop extends StatelessWidget {
   const GzBackdrop({super.key});
 

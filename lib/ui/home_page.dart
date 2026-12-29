@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/app_controller.dart';
 import 'affairs/affairs_page.dart';
-import 'backdrop.dart';
 import 'chat_view.dart';
 import 'conversation_list.dart';
 import 'icon_rail.dart';
@@ -115,18 +114,14 @@ class _HomePageState extends State<HomePage> {
                     ],
                     Expanded(
                       // 保住各页 State：切走聊天不再丢内存缓存。
-                      child: GzContentSheet(
-                        child: IndexedStack(index: _index, children: pages),
-                      ),
+                      child: IndexedStack(index: _index, children: pages),
                     ),
                   ],
                 ),
               );
             }
             return Scaffold(
-              body: GzContentSheet(
-                child: IndexedStack(index: _index, children: pages),
-              ),
+              body: IndexedStack(index: _index, children: pages),
               bottomNavigationBar: NavigationBar(
                 selectedIndex: _index,
                 onDestinationSelected: (value) =>

@@ -57,7 +57,7 @@ class _ConversationListState extends State<ConversationList> {
       color: glassBackground(
         context,
         theme.colorScheme.surfaceContainerLow,
-        alpha: 0.88,
+        alpha: 0,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
