@@ -137,37 +137,45 @@ class _ChatViewState extends State<ChatView> {
                           )
                         : Colors.transparent,
                   ),
-                  child: Stack(
+                  child: Column(
                     children: [
-                      Positioned.fill(
-                        child: controller.chat.isEmpty
-                            ? _Empty(controller: controller)
-                            : _Turns(
-                                turns: controller.chat,
-                                scroll: _scroll,
-                                onRetry: (taskId) =>
-                                    controller.retryTask(taskId),
-                                approvals: controller.interactions
-                                    .where(
-                                      (item) => item.pending && !item.expired,
-                                    )
-                                    .toList(),
-                                onReply: controller.reply,
-                                onEdit: (text) =>
-                                    _composerKey.currentState?.setDraft(text),
+                      Expanded(
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: controller.chat.isEmpty
+                                  ? _Empty(controller: controller)
+                                  : _Turns(
+                                      turns: controller.chat,
+                                      scroll: _scroll,
+                                      onRetry: (taskId) =>
+                                          controller.retryTask(taskId),
+                                      approvals: controller.interactions
+                                          .where(
+                                            (item) =>
+                                                item.pending && !item.expired,
+                                          )
+                                          .toList(),
+                                      onReply: controller.reply,
+                                      onEdit: (text) => _composerKey
+                                          .currentState
+                                          ?.setDraft(text),
+                                    ),
+                            ),
+                            if (!_atBottom && controller.chat.isNotEmpty)
+                              Positioned(
+                                right: 40,
+                                bottom: 12,
+                                child: _ScrollToBottom(onTap: _jumpToBottom),
                               ),
-                      ),
-                      if (!_atBottom && controller.chat.isNotEmpty)
-                        Positioned(
-                          right: 40,
-                          bottom: 12,
-                          child: _ScrollToBottom(onTap: _jumpToBottom),
+                          ],
                         ),
+                      ),
+                      _Composer(key: _composerKey, controller: controller),
                     ],
                   ),
                 ),
               ),
-              _Composer(key: _composerKey, controller: controller),
             ],
           ),
         );
@@ -1070,15 +1078,17 @@ class _ComposerState extends State<_Composer> {
           width: width,
           padding: const EdgeInsets.all(7),
           decoration: BoxDecoration(
-            color: glassBackground(
-              context,
-              theme.colorScheme.surfaceContainerLow,
-              alpha: 0.94,
-            ),
+            color: hasImageBackdrop(context)
+                ? theme.colorScheme.surface.withValues(
+                    alpha: theme.brightness == Brightness.dark ? 0.22 : 0.28,
+                  )
+                : theme.colorScheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(22),
             border: Border.all(
               color: _focused
-                  ? theme.colorScheme.outline.withValues(alpha: 0.28)
+                  ? theme.colorScheme.outline.withValues(alpha: 0.32)
+                  : hasImageBackdrop(context)
+                  ? theme.colorScheme.outlineVariant.withValues(alpha: 0.55)
                   : Colors.transparent,
             ),
           ),

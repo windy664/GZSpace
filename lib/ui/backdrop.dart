@@ -55,13 +55,10 @@ class GzBackdrop extends StatelessWidget {
     if (extension == null) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final base = dark
+    // 全窗口统一遮罩：不再做左右渐变，竖屏也一致。
+    final overlay = dark
         ? extension.overlay.clamp(0.30, 0.85)
         : (extension.overlay * 0.82).clamp(0.30, 0.85);
-    // 左 → 右：导航更实，内容更透。
-    final start = (base + 0.22).clamp(0.30, 0.92);
-    final middle = base;
-    final end = (base - 0.13).clamp(0.18, 0.85);
     final tint = Color.alphaBlend(
       theme.colorScheme.primary.withValues(alpha: dark ? 0.10 : 0.06),
       dark ? Colors.black : Colors.white,
@@ -77,20 +74,7 @@ class GzBackdrop extends StatelessWidget {
           errorBuilder: (_, _, _) =>
               ColoredBox(color: theme.colorScheme.surface),
         ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              stops: const [0, 0.55, 1],
-              colors: [
-                tint.withValues(alpha: start),
-                tint.withValues(alpha: middle),
-                tint.withValues(alpha: end),
-              ],
-            ),
-          ),
-        ),
+        ColoredBox(color: tint.withValues(alpha: overlay)),
       ],
     );
   }
