@@ -1302,11 +1302,7 @@ class _ConversationPane extends StatelessWidget {
     final theme = Theme.of(context);
     return Container(
       width: width,
-      color: glassBackground(
-        context,
-        theme.colorScheme.surfaceContainerLow,
-        alpha: 0,
-      ),
+      color: theme.colorScheme.surfaceContainerLow,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1712,74 +1708,81 @@ class _ThreadPaneState extends State<_ThreadPane> {
 
     return Column(
       children: [
-        SizedBox(
-          height: 56,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                if (widget.onBack != null)
-                  GestureDetector(
-                    onTap: widget.onBack,
-                    child: const Padding(
-                      padding: EdgeInsets.only(right: 8),
-                      child: Icon(Icons.arrow_back, size: 20),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: hasImageBackdrop(context)
+                ? theme.colorScheme.surfaceContainerLow
+                : Colors.transparent,
+          ),
+          child: SizedBox(
+            height: 56,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  if (widget.onBack != null)
+                    GestureDetector(
+                      onTap: widget.onBack,
+                      child: const Padding(
+                        padding: EdgeInsets.only(right: 8),
+                        child: Icon(Icons.arrow_back, size: 20),
+                      ),
+                    ),
+                  _PersonAvatar(
+                    name: conversation.name,
+                    url: conversation.avatar,
+                    baseUrl: widget.baseUrl,
+                    token: widget.token,
+                    group: conversation.isGroup,
+                    size: 34,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          conversation.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          conversation.isGroup
+                              ? '群聊${widget.members.isEmpty ? '' : ' · ${widget.members.length} 人'}'
+                              : '单聊',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                _PersonAvatar(
-                  name: conversation.name,
-                  url: conversation.avatar,
-                  baseUrl: widget.baseUrl,
-                  token: widget.token,
-                  group: conversation.isGroup,
-                  size: 34,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        conversation.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                  if (caps.members)
+                    IconButton(
+                      tooltip: '成员',
+                      onPressed: widget.onMembers,
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.people_outline, size: 20),
+                    ),
+                  Builder(
+                    builder: (context) => IconButton(
+                      tooltip: '管理',
+                      onPressed: () => _openMenu(context),
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        Icons.more_horiz,
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
-                      Text(
-                        conversation.isGroup
-                            ? '群聊${widget.members.isEmpty ? '' : ' · ${widget.members.length} 人'}'
-                            : '单聊',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.outline,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (caps.members)
-                  IconButton(
-                    tooltip: '成员',
-                    onPressed: widget.onMembers,
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.people_outline, size: 20),
-                  ),
-                Builder(
-                  builder: (context) => IconButton(
-                    tooltip: '管理',
-                    onPressed: () => _openMenu(context),
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(
-                      Icons.more_horiz,
-                      color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                ),
-                if (widget.showWindowControls && useCustomWindowControls)
-                  const WindowControls(padding: EdgeInsets.zero),
-              ],
+                  if (widget.showWindowControls && useCustomWindowControls)
+                    const WindowControls(padding: EdgeInsets.zero),
+                ],
+              ),
             ),
           ),
         ),
