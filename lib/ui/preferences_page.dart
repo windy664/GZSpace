@@ -454,6 +454,13 @@ class _PreferencesPageState extends State<PreferencesPage> {
     widget.controller.setImageTuning(value);
   }
 
+  Future<void> _resetTuning() async {
+    const defaults = ImageThemeTuning();
+    setState(() => _tuning = defaults);
+    widget.controller.setImageTuning(defaults);
+    await _retune();
+  }
+
   Future<void> _retune() async {
     final active = widget.controller.imageTheme;
     if (active == null) return;
@@ -588,6 +595,15 @@ class _PreferencesPageState extends State<PreferencesPage> {
                 onChanged: (value) =>
                     _setTuning(_tuning.copyWith(lightFloor: value)),
                 onChangeEnd: (_) => _retune(),
+              ),
+            ),
+            _PrefRow(
+              icon: Icons.restart_alt,
+              title: '恢复默认',
+              subtitle: '对比度 4.5:1、亮暗分界 0.50、无额外偏移、浅色下限 50%。',
+              trailing: OutlinedButton(
+                onPressed: _resetTuning,
+                child: const Text('恢复默认'),
               ),
             ),
           ],
