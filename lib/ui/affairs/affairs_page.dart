@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_controller.dart';
+import '../backdrop.dart';
 import '../window_controls.dart';
 import '../../core/transport.dart';
 import '../../platform/web_page.dart';
@@ -212,7 +213,7 @@ class _AffairsPageState extends State<AffairsPage> {
     final cards = _visible;
 
     return Scaffold(
-      backgroundColor: theme.colorScheme.surface,
+      backgroundColor: pageBackground(context),
       appBar: AppBar(
         title: const Text('办事'),
         actions: [

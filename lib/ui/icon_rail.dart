@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_controller.dart';
 import '../platform/auth_image.dart';
 import '../core/local_store.dart';
+import 'backdrop.dart';
 import 'preferences_page.dart';
 import 'zhihuishu_login_dialog.dart';
 
@@ -27,7 +28,7 @@ class IconRail extends StatelessWidget {
     return Container(
       width: 64,
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
+        color: glassBackground(context, theme.colorScheme.surface, alpha: 0.82),
         border: Border(
           right: BorderSide(color: theme.colorScheme.outlineVariant),
         ),

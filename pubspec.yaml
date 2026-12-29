@@ -50,6 +50,8 @@ dependencies:
   flutter_local_notifications: ^23.2.0
   app_links: ^7.2.2
   universal_document_viewer: ^0.5.1
+  flex_color_scheme: ^9.0.0
+  material_color_utilities: ^0.13.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -74,6 +76,8 @@ flutter:
 
   assets:
     - assets/model_icons/
+    - assets/themes/
+    - assets/themes/aqua_maid/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

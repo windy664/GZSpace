@@ -6,6 +6,7 @@ import 'package:universal_document_viewer/universal_document_viewer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'window_controls.dart';
+import 'backdrop.dart';
 
 /// `universal_document_viewer` 能直接读的扩展名。
 const _documentExtensions = <String>{
@@ -124,9 +125,8 @@ class _DocumentPreviewPageState extends State<DocumentPreviewPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Scaffold(
-      backgroundColor: theme.colorScheme.surface,
+      backgroundColor: pageBackground(context),
       appBar: AppBar(
         title: Text(
           widget.name.isEmpty ? '文档预览' : widget.name,

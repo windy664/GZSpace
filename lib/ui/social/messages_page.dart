@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_controller.dart';
 import '../window_controls.dart';
+import '../backdrop.dart';
 import '../document_preview_page.dart';
 import '../../core/avatar_proxy.dart';
 import '../../core/messages_disk_cache.dart';
@@ -1079,7 +1080,7 @@ class _MessagesPageState extends State<MessagesPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      backgroundColor: theme.colorScheme.surface,
+      backgroundColor: pageBackground(context),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= 880;

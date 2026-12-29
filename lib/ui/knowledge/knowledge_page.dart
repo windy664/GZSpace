@@ -6,6 +6,7 @@ import 'package:markdown_editor_live/markdown_editor_live.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_menu.dart';
+import '../backdrop.dart';
 import '../window_controls.dart';
 
 /// 知识库（演示版）：目录树 + Markdown 编辑器。
@@ -101,7 +102,7 @@ class _KnowledgePageState extends State<KnowledgePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      backgroundColor: theme.colorScheme.surface,
+      backgroundColor: pageBackground(context),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= 880;

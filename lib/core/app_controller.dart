@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'chat.dart';
+import 'image_theme.dart';
 import 'config.dart';
 import 'ffi_transport.dart';
 import 'http_transport.dart';
@@ -141,6 +142,10 @@ class AppController extends ChangeNotifier {
 
   /// 只在主题变化时通知，避免整棵 MaterialApp 跟着数据刷新重建。
   final themeModeNotifier = ValueNotifier<AppThemeMode>(AppThemeMode.system);
+
+  /// 当前图片主题；null 表示纯色主题。
+  ImageThemeSelection? imageTheme;
+  final imageThemeNotifier = ValueNotifier<ImageThemeSelection?>(null);
 
   /// 工作区（Codex 的 Project）。默认工作区始终存在。
   List<Workspace> workspaces = [const Workspace(id: 'default', name: '默认')];
@@ -361,6 +366,8 @@ class AppController extends ChangeNotifier {
         _ => AppThemeMode.system,
       };
       themeModeNotifier.value = themeMode;
+      imageTheme = ui.imageTheme;
+      imageThemeNotifier.value = imageTheme;
       selectedAccessMode = ui.accessModeId.isEmpty ? null : ui.accessModeId;
       selectedBackend = ui.backendId.isEmpty ? null : ui.backendId;
       selectedModel = ui.modelId.isEmpty ? null : ui.modelId;
@@ -392,6 +399,7 @@ class AppController extends ChangeNotifier {
         accessModeId: selectedAccessMode ?? '',
         backendId: selectedBackend ?? '',
         modelId: selectedModel ?? '',
+        imageTheme: imageTheme,
         accessMode: switch (accessMode) {
           AccessMode.plan => 'plan',
           AccessMode.confirm => 'confirm',
@@ -414,6 +422,13 @@ class AppController extends ChangeNotifier {
   }
 
   /// 三态循环：跟随系统 → 浅色 → 深色 → 跟随系统。
+  void applyImageTheme(ImageThemeSelection? value) {
+    imageTheme = value;
+    imageThemeNotifier.value = value;
+    _persistUi();
+    notifyListeners();
+  }
+
   void setThemeMode(AppThemeMode mode) {
     themeMode = mode;
     themeModeNotifier.value = mode;
@@ -1516,6 +1531,7 @@ class AppController extends ChangeNotifier {
     _detachRunStream();
     _refreshTimer?.cancel();
     themeModeNotifier.dispose();
+    imageThemeNotifier.dispose();
     _persist?.cancel();
     _chatPoll?.cancel();
     _eventSub?.cancel();

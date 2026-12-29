@@ -2,6 +2,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_controller.dart';
+import '../backdrop.dart';
 import '../../core/transport.dart';
 
 /// 表单类办事事项：后端下发字段 schema，前端原生渲染与提交。
@@ -336,7 +337,7 @@ class _AffairFormPageState extends State<AffairFormPage> {
     final schema = widget.schema;
 
     return Scaffold(
-      backgroundColor: theme.colorScheme.surface,
+      backgroundColor: pageBackground(context),
       appBar: AppBar(title: Text(schema.title)),
       body: Center(
         child: ConstrainedBox(

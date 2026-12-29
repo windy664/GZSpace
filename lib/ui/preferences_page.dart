@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_controller.dart';
+import '../core/image_theme.dart';
+import 'image_theme_card.dart';
 import 'model_icons.dart';
+import 'backdrop.dart';
 import 'zhihuishu_login_dialog.dart';
 import 'window_controls.dart';
 
@@ -219,7 +222,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
       builder: (context, _) {
         final narrow = MediaQuery.sizeOf(context).width < 780;
         return Scaffold(
-          backgroundColor: theme.colorScheme.surface,
+          backgroundColor: pageBackground(context),
           body: Column(
             children: [
               _header(context),
@@ -453,6 +456,8 @@ class _PreferencesPageState extends State<PreferencesPage> {
       const Color(0xFF64748B),
     ];
     return [
+      ImageThemeCard(controller: widget.controller, preset: aquaMaidTheme),
+      const SizedBox(height: 14),
       _Card(
         children: [
           _PrefRow(

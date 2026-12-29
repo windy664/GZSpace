@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_controller.dart';
 import '../core/chat.dart';
 import 'app_menu.dart';
+import 'backdrop.dart';
 
 /// 会话历史栏，对齐 Codex：标题行 + 搜索、New chat、工作区、最近。
 class ConversationList extends StatefulWidget {
@@ -53,7 +54,11 @@ class _ConversationListState extends State<ConversationList> {
     final hasMatches = sections.any((section) => section.items.isNotEmpty);
 
     return Container(
-      color: theme.colorScheme.surfaceContainerLow,
+      color: glassBackground(
+        context,
+        theme.colorScheme.surfaceContainerLow,
+        alpha: 0.88,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

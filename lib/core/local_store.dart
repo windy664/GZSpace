@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 import 'chat.dart';
+import 'image_theme.dart';
 import 'models.dart';
 
 /// 本机使用者身份。目前只用于界面展示，不做鉴权。
@@ -231,6 +232,7 @@ class UiState {
     this.accessModeId = '',
     this.backendId = '',
     this.modelId = '',
+    this.imageTheme,
   });
 
   final double sidebarWidth;
@@ -251,6 +253,9 @@ class UiState {
   final String backendId;
   final String modelId;
 
+  /// 当前启用的图片主题；null 表示纯色主题。
+  final ImageThemeSelection? imageTheme;
+
   Map<String, dynamic> toJson() => {
     'sidebar_width': sidebarWidth,
     'sidebar_collapsed': sidebarCollapsed,
@@ -260,6 +265,7 @@ class UiState {
     'access_mode_id': accessModeId,
     'backend_id': backendId,
     'model_id': modelId,
+    if (imageTheme != null) 'image_theme': imageTheme!.toJson(),
     'workspaces': workspaces.map((item) => item.toJson()).toList(),
   };
 
@@ -272,6 +278,11 @@ class UiState {
     accessModeId: json['access_mode_id'] as String? ?? '',
     backendId: json['backend_id'] as String? ?? '',
     modelId: json['model_id'] as String? ?? '',
+    imageTheme: json['image_theme'] is Map<String, dynamic>
+        ? ImageThemeSelection.fromJson(
+            json['image_theme'] as Map<String, dynamic>,
+          )
+        : null,
     workspaces:
         (json['workspaces'] as List?)
             ?.whereType<Map<String, dynamic>>()

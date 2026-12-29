@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_controller.dart';
+import 'backdrop.dart';
 import 'window_controls.dart';
 import '../core/models_local.dart';
 import '../core/transport.dart';
@@ -416,7 +417,7 @@ class _ScheduleViewState extends State<ScheduleView> {
     final days = _daysOf(_pageSize);
 
     return Scaffold(
-      backgroundColor: theme.colorScheme.surface,
+      backgroundColor: pageBackground(context),
       appBar: AppBar(
         title: const Text('日程'),
         actions: [

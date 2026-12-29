@@ -1,11 +1,14 @@
 import 'dart:io';
 
+import 'package:flex_color_scheme/flex_color_scheme.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/app_controller.dart';
+import 'core/image_theme.dart';
 import 'platform/notifications.dart';
+import 'ui/backdrop.dart';
 import 'ui/home_page.dart';
 
 Future<void> main() async {
@@ -61,32 +64,101 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
     const seed = Color(0xFF4C6FFF);
     return ValueListenableBuilder<AppThemeMode>(
       valueListenable: widget.controller.themeModeNotifier,
-      builder: (context, mode, _) => MaterialApp(
-        title: 'GZSpace',
-        debugShowCheckedModeBanner: false,
-        // 默认白天模式（不跟随系统），夜间主题留着备用。
-        theme: _buildTheme(seed, Brightness.light),
-        darkTheme: _buildTheme(seed, Brightness.dark),
-        themeMode: switch (mode) {
-          AppThemeMode.light => ThemeMode.light,
-          AppThemeMode.dark => ThemeMode.dark,
-          AppThemeMode.system => ThemeMode.system,
-        },
-        home: ListenableBuilder(
-          listenable: widget.controller,
-          builder: (context, _) => widget.controller.booting
-              ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-              : HomePage(controller: widget.controller),
-        ),
-      ),
+      builder: (context, mode, _) =>
+          ValueListenableBuilder<ImageThemeSelection?>(
+            valueListenable: widget.controller.imageThemeNotifier,
+            builder: (context, imageTheme, _) => MaterialApp(
+              title: 'GZSpace',
+              debugShowCheckedModeBanner: false,
+              // 默认白天模式（不跟随系统），夜间主题留着备用。
+              theme: _buildTheme(seed, Brightness.light, imageTheme),
+              darkTheme: _buildTheme(seed, Brightness.dark, imageTheme),
+              themeMode: switch (mode) {
+                AppThemeMode.light => ThemeMode.light,
+                AppThemeMode.dark => ThemeMode.dark,
+                AppThemeMode.system => ThemeMode.system,
+              },
+              builder: (context, child) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  const GzBackdrop(),
+                  Positioned.fill(child: child ?? const SizedBox.shrink()),
+                ],
+              ),
+              home: ListenableBuilder(
+                listenable: widget.controller,
+                builder: (context, _) => widget.controller.booting
+                    ? const Scaffold(
+                        body: Center(child: CircularProgressIndicator()),
+                      )
+                    : HomePage(controller: widget.controller),
+              ),
+            ),
+          ),
     );
   }
 }
 
+ThemeData _imageThemeData(ImageThemeSelection theme, Brightness brightness) {
+  final colors = FlexSchemeColor.from(
+    primary: Color(theme.primary),
+    secondary: Color(theme.secondary),
+    tertiary: Color(theme.tertiary),
+    brightness: brightness,
+  );
+  final flex = brightness == Brightness.light
+      ? FlexThemeData.light(
+          colors: colors,
+          surfaceMode: FlexSurfaceMode.levelSurfacesLowScaffold,
+          blendLevel: 10,
+        )
+      : FlexThemeData.dark(
+          colors: colors,
+          surfaceMode: FlexSurfaceMode.levelSurfacesLowScaffold,
+          blendLevel: 10,
+        );
+  final base = flex.colorScheme;
+  final dark = brightness == Brightness.dark;
+  Color glass(Color color, double alpha) => color.withValues(alpha: alpha);
+  final scheme = base.copyWith(
+    surface: glass(base.surface, dark ? 0.50 : 0.58),
+    surfaceDim: glass(base.surfaceDim, dark ? 0.44 : 0.52),
+    surfaceBright: glass(base.surfaceBright, dark ? 0.54 : 0.60),
+    surfaceContainerLowest: glass(
+      base.surfaceContainerLowest,
+      dark ? 0.44 : 0.52,
+    ),
+    surfaceContainerLow: glass(base.surfaceContainerLow, dark ? 0.50 : 0.56),
+    surfaceContainer: glass(base.surfaceContainer, dark ? 0.54 : 0.60),
+    surfaceContainerHigh: glass(base.surfaceContainerHigh, dark ? 0.62 : 0.66),
+    surfaceContainerHighest: glass(
+      base.surfaceContainerHighest,
+      dark ? 0.68 : 0.72,
+    ),
+  );
+  return flex.copyWith(
+    colorScheme: scheme,
+    scaffoldBackgroundColor: Colors.transparent,
+    appBarTheme: flex.appBarTheme.copyWith(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+    ),
+  );
+}
+
 /// 统一的视觉语言：AppBar 无阴影、分隔线很浅、标题偏小 —— 让内容本身吸引注意。
-ThemeData _buildTheme(Color seed, Brightness brightness) {
-  final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
-  final base = ThemeData(colorScheme: scheme, useMaterial3: true);
+ThemeData _buildTheme(
+  Color seed,
+  Brightness brightness, [
+  ImageThemeSelection? imageTheme,
+]) {
+  final imageBase = imageTheme == null
+      ? null
+      : _imageThemeData(imageTheme, brightness);
+  final scheme =
+      imageBase?.colorScheme ??
+      ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
+  final base = imageBase ?? ThemeData(colorScheme: scheme, useMaterial3: true);
   // Codex：Markdown 标题与正文同字号，只靠字重区分。
   final heading = TextStyle(
     fontSize: 16,
@@ -105,10 +177,20 @@ ThemeData _buildTheme(Color seed, Brightness brightness) {
     linkColor: scheme.primary,
   );
   return base.copyWith(
-    extensions: [markdownTheme],
-    scaffoldBackgroundColor: scheme.surface,
+    extensions: [
+      markdownTheme,
+      if (imageTheme != null)
+        GzBackdropTheme(
+          asset: imageTheme.asset,
+          overlay: imageTheme.overlay,
+          blur: imageTheme.blur,
+        ),
+    ],
+    scaffoldBackgroundColor: imageTheme == null
+        ? scheme.surface
+        : Colors.transparent,
     appBarTheme: AppBarTheme(
-      backgroundColor: scheme.surface,
+      backgroundColor: imageTheme == null ? scheme.surface : Colors.transparent,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,

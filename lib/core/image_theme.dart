@@ -1,0 +1,75 @@
+/// 图片主题：背景图 + 从图片里提取的三色 + 遮罩参数。
+///
+/// 这里只存整数 ARGB，不依赖 Flutter；主题生成在 UI 层完成。
+class ImageThemeSelection {
+  const ImageThemeSelection({
+    required this.id,
+    required this.name,
+    required this.asset,
+    required this.primary,
+    required this.secondary,
+    required this.tertiary,
+    this.overlay = 0.58,
+    this.blur = 4,
+  });
+
+  final String id;
+  final String name;
+  final String asset;
+  final int primary;
+  final int secondary;
+  final int tertiary;
+  final double overlay;
+  final double blur;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'asset': asset,
+    'primary': primary,
+    'secondary': secondary,
+    'tertiary': tertiary,
+    'overlay': overlay,
+    'blur': blur,
+  };
+
+  factory ImageThemeSelection.fromJson(Map<String, dynamic> json) =>
+      ImageThemeSelection(
+        id: '${json['id'] ?? ''}',
+        name: '${json['name'] ?? ''}',
+        asset: '${json['asset'] ?? ''}',
+        primary: (json['primary'] as num?)?.toInt() ?? 0xFF4F7FD1,
+        secondary: (json['secondary'] as num?)?.toInt() ?? 0xFFC77FA6,
+        tertiary: (json['tertiary'] as num?)?.toInt() ?? 0xFF36A9D8,
+        overlay: ((json['overlay'] as num?)?.toDouble() ?? 0.58).clamp(
+          0.3,
+          0.85,
+        ),
+        blur: ((json['blur'] as num?)?.toDouble() ?? 4).clamp(0, 8),
+      );
+}
+
+/// 一张内置图片主题的元数据。
+class ImageThemePreset {
+  const ImageThemePreset({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.asset,
+    required this.preview,
+  });
+
+  final String id;
+  final String name;
+  final String description;
+  final String asset;
+  final String preview;
+}
+
+const aquaMaidTheme = ImageThemePreset(
+  id: 'aqua_maid',
+  name: '海雾少女',
+  description: '粉蓝海雾与猫耳少女，自动从背景提取主题色。',
+  asset: 'assets/themes/aqua_maid/background.webp',
+  preview: 'assets/themes/aqua_maid/preview.webp',
+);

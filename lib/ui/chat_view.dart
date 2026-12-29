@@ -10,6 +10,7 @@ import '../core/chat.dart';
 import '../core/models.dart';
 import 'app_menu.dart';
 import 'model_icons.dart';
+import 'backdrop.dart';
 import 'window_controls.dart';
 
 /// 首页：对话。参照 Codex 桌面 App —— 纯白、无边框、双层输入卡、居中的空态。
@@ -107,13 +108,12 @@ class _ChatViewState extends State<ChatView> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    final theme = Theme.of(context);
 
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
         return Scaffold(
-          backgroundColor: theme.colorScheme.surface,
+          backgroundColor: pageBackground(context),
           body: Column(
             children: [
               _Header(controller: controller),
@@ -1057,7 +1057,11 @@ class _ComposerState extends State<_Composer> {
           width: width,
           padding: const EdgeInsets.all(7),
           decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerLow,
+            color: glassBackground(
+              context,
+              theme.colorScheme.surfaceContainerLow,
+              alpha: 0.92,
+            ),
             borderRadius: BorderRadius.circular(22),
             border: Border.all(
               color: _focused
