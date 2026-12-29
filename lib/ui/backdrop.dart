@@ -4,29 +4,32 @@ import 'package:material_ui/material_ui.dart';
 class GzBackdropTheme extends ThemeExtension<GzBackdropTheme> {
   const GzBackdropTheme({
     required this.asset,
-    required this.overlay,
-    required this.blur,
+    required this.lightOverlay,
+    required this.darkOverlay,
   });
 
   final String asset;
-  final double overlay;
-  final double blur;
+  final double lightOverlay;
+  final double darkOverlay;
 
   @override
-  GzBackdropTheme copyWith({String? asset, double? overlay, double? blur}) =>
-      GzBackdropTheme(
-        asset: asset ?? this.asset,
-        overlay: overlay ?? this.overlay,
-        blur: blur ?? this.blur,
-      );
+  GzBackdropTheme copyWith({
+    String? asset,
+    double? lightOverlay,
+    double? darkOverlay,
+  }) => GzBackdropTheme(
+    asset: asset ?? this.asset,
+    lightOverlay: lightOverlay ?? this.lightOverlay,
+    darkOverlay: darkOverlay ?? this.darkOverlay,
+  );
 
   @override
   GzBackdropTheme lerp(GzBackdropTheme? other, double t) {
     if (other == null) return this;
     return GzBackdropTheme(
       asset: t < 0.5 ? asset : other.asset,
-      overlay: overlay + (other.overlay - overlay) * t,
-      blur: blur + (other.blur - blur) * t,
+      lightOverlay: lightOverlay + (other.lightOverlay - lightOverlay) * t,
+      darkOverlay: darkOverlay + (other.darkOverlay - darkOverlay) * t,
     );
   }
 }
@@ -57,8 +60,8 @@ class GzBackdrop extends StatelessWidget {
     final dark = theme.brightness == Brightness.dark;
     // 全窗口统一遮罩：不再做左右渐变，竖屏也一致。
     final overlay = dark
-        ? extension.overlay.clamp(0.30, 0.85)
-        : (extension.overlay * 0.82).clamp(0.30, 0.85);
+        ? extension.darkOverlay.clamp(0.30, 0.85)
+        : extension.lightOverlay.clamp(0.10, 0.85);
     final tint = Color.alphaBlend(
       theme.colorScheme.primary.withValues(alpha: dark ? 0.10 : 0.06),
       dark ? Colors.black : Colors.white,

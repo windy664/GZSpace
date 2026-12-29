@@ -30,7 +30,8 @@ void main() {
     expect(palette.primary & 0xFF000000, 0xFF000000);
     expect(palette.secondary & 0xFF000000, 0xFF000000);
     expect(palette.tertiary & 0xFF000000, 0xFF000000);
-    expect(palette.overlay, inInclusiveRange(0.4, 0.9));
+    expect(palette.lightOverlay, inInclusiveRange(0.1, 0.85));
+    expect(palette.darkOverlay, inInclusiveRange(0.3, 0.85));
     expect(palette.blur, greaterThan(0));
     expect({palette.primary, palette.secondary, palette.tertiary}.length, 3);
   });
@@ -40,7 +41,8 @@ void main() {
       springCampusTheme.asset,
     );
     expect({palette.primary, palette.secondary, palette.tertiary}.length, 3);
-    expect(palette.overlay, inInclusiveRange(0.4, 0.9));
+    expect(palette.lightOverlay, inInclusiveRange(0.1, 0.85));
+    expect(palette.darkOverlay, inInclusiveRange(0.3, 0.85));
   });
 
   test('ImageThemeSelection JSON 往返', () {
@@ -51,13 +53,14 @@ void main() {
       primary: 0xFF4573B5,
       secondary: 0xFF9F7894,
       tertiary: 0xFF209AA0,
-      overlay: 0.74,
+      lightOverlay: 0.45,
+      darkOverlay: 0.65,
       blur: 24,
     );
     final restored = ImageThemeSelection.fromJson(theme.toJson());
     expect(restored.id, theme.id);
     expect(restored.primary, theme.primary);
-    expect(restored.overlay, theme.overlay);
+    expect(restored.lightOverlay, theme.lightOverlay);
   });
 
   testWidgets('外观卡片可关闭当前图片主题', (tester) async {
@@ -73,6 +76,8 @@ void main() {
       primary: 0xFF4573B5,
       secondary: 0xFF9F7894,
       tertiary: 0xFF209AA0,
+      lightOverlay: 0.45,
+      darkOverlay: 0.65,
     );
 
     await tester.pumpWidget(

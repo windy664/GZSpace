@@ -36,7 +36,8 @@ class _ImageThemeCardState extends State<ImageThemeCard> {
           primary: active.primary,
           secondary: active.secondary,
           tertiary: active.tertiary,
-          overlay: active.overlay,
+          lightOverlay: active.lightOverlay,
+          darkOverlay: active.darkOverlay,
           blur: active.blur,
         );
       });
@@ -63,7 +64,8 @@ class _ImageThemeCardState extends State<ImageThemeCard> {
         primary: palette.primary,
         secondary: palette.secondary,
         tertiary: palette.tertiary,
-        overlay: palette.overlay,
+        lightOverlay: palette.lightOverlay,
+        darkOverlay: palette.darkOverlay,
         blur: palette.blur,
       ),
     );

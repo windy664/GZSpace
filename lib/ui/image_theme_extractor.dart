@@ -8,14 +8,16 @@ class ExtractedImageTheme {
     required this.primary,
     required this.secondary,
     required this.tertiary,
-    required this.overlay,
+    required this.lightOverlay,
+    required this.darkOverlay,
     required this.blur,
   });
 
   final int primary;
   final int secondary;
   final int tertiary;
-  final double overlay;
+  final double lightOverlay;
+  final double darkOverlay;
   final double blur;
 }
 
@@ -58,6 +60,8 @@ Future<ExtractedImageTheme> extractImageThemeFromBytes(Uint8List bytes) async {
   final codec = await ui.instantiateImageCodec(bytes, targetWidth: 160);
   final frame = await codec.getNextFrame();
   final image = frame.image;
+  final width = image.width;
+  final height = image.height;
   final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
   image.dispose();
   if (data == null) {
@@ -65,11 +69,13 @@ Future<ExtractedImageTheme> extractImageThemeFromBytes(Uint8List bytes) async {
       primary: 0xFF4F7FD1,
       secondary: 0xFFC77FA6,
       tertiary: 0xFF36A9D8,
-      overlay: 0.74,
+      lightOverlay: 0.45,
+      darkOverlay: 0.65,
       blur: 4,
     );
   }
   final pixels = <int>[];
+  final lumas = <double>[];
   var lumaTotal = 0.0;
   var lumaCount = 0;
   for (var i = 0; i + 3 < data.lengthInBytes; i += 4) {
@@ -80,7 +86,9 @@ Future<ExtractedImageTheme> extractImageThemeFromBytes(Uint8List bytes) async {
     if (a < 128) continue;
     final argb = (a << 24) | (r << 16) | (g << 8) | b;
     pixels.add(argb);
-    lumaTotal += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    final luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    lumas.add(luma);
+    lumaTotal += luma;
     lumaCount++;
   }
   if (pixels.isEmpty) {
@@ -88,7 +96,8 @@ Future<ExtractedImageTheme> extractImageThemeFromBytes(Uint8List bytes) async {
       primary: 0xFF4F7FD1,
       secondary: 0xFFC77FA6,
       tertiary: 0xFF36A9D8,
-      overlay: 0.74,
+      lightOverlay: 0.45,
+      darkOverlay: 0.65,
       blur: 4,
     );
   }
@@ -111,7 +120,8 @@ Future<ExtractedImageTheme> extractImageThemeFromBytes(Uint8List bytes) async {
       primary: 0xFF4F7FD1,
       secondary: 0xFFC77FA6,
       tertiary: 0xFF36A9D8,
-      overlay: (lumaTotal / lumaCount) > 0.6 ? 0.58 : 0.50,
+      lightOverlay: (lumaTotal / lumaCount) > 0.6 ? 0.30 : 0.45,
+      darkOverlay: 0.65,
       blur: 4,
     );
   }
@@ -160,7 +170,33 @@ Future<ExtractedImageTheme> extractImageThemeFromBytes(Uint8List bytes) async {
         population: 0,
       );
 
-  final averageLuma = lumaTotal / lumaCount;
+  // 用亮度分位数而不是平均值，避免被大面积亮天空/暗树丛骗到。
+  final sorted = [...lumas]..sort();
+  double percentile(double p) =>
+      sorted[((sorted.length - 1) * p).round().clamp(0, sorted.length - 1)];
+  final p05 = percentile(0.05);
+  final p95 = percentile(0.95);
+
+  // 边缘密度：画面越碎，需要多压一点。
+  var edge = 0.0;
+  var edgeCount = 0;
+  if (width > 1 && height > 1) {
+    for (var y = 0; y < height; y++) {
+      for (var x = 1; x < width; x++) {
+        final i = y * width + x;
+        final j = i - 1;
+        if (i >= lumas.length || j >= lumas.length) continue;
+        edge += (lumas[i] - lumas[j]).abs();
+        edgeCount++;
+      }
+    }
+  }
+  final edgeDensity = edgeCount == 0 ? 0.0 : edge / edgeCount;
+  final busy = ((edgeDensity - 0.015) / 0.04).clamp(0.0, 1.0) * 0.05;
+
+  final lightOverlay = ((0.55 - p05) / (1 - p05) + busy).clamp(0.12, 0.78);
+  final darkOverlay = ((p95 - 0.32) / p95 + busy).clamp(0.50, 0.80);
+
   return ExtractedImageTheme(
     primary: ImageThemeExtractor.toneColor(
       primary.argb,
@@ -180,11 +216,8 @@ Future<ExtractedImageTheme> extractImageThemeFromBytes(Uint8List bytes) async {
       minChroma: 22,
       maxChroma: 52,
     ),
-    overlay: averageLuma > 0.62
-        ? 0.58
-        : averageLuma > 0.4
-        ? 0.54
-        : 0.50,
+    lightOverlay: lightOverlay,
+    darkOverlay: darkOverlay,
     blur: 4,
   );
 }

@@ -175,8 +175,8 @@ ThemeData _buildTheme(
       if (imageTheme != null)
         GzBackdropTheme(
           asset: imageTheme.asset,
-          overlay: imageTheme.overlay,
-          blur: imageTheme.blur,
+          lightOverlay: imageTheme.lightOverlay,
+          darkOverlay: imageTheme.darkOverlay,
         ),
     ],
     scaffoldBackgroundColor: imageTheme == null

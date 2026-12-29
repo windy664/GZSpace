@@ -9,7 +9,8 @@ class ImageThemeSelection {
     required this.primary,
     required this.secondary,
     required this.tertiary,
-    this.overlay = 0.58,
+    required this.lightOverlay,
+    required this.darkOverlay,
     this.blur = 4,
   });
 
@@ -19,7 +20,12 @@ class ImageThemeSelection {
   final int primary;
   final int secondary;
   final int tertiary;
-  final double overlay;
+
+  /// 浅色模式遮罩强度（白）。
+  final double lightOverlay;
+
+  /// 深色模式遮罩强度（黑）。
+  final double darkOverlay;
   final double blur;
 
   Map<String, dynamic> toJson() => {
@@ -29,7 +35,8 @@ class ImageThemeSelection {
     'primary': primary,
     'secondary': secondary,
     'tertiary': tertiary,
-    'overlay': overlay,
+    'light_overlay': lightOverlay,
+    'dark_overlay': darkOverlay,
     'blur': blur,
   };
 
@@ -41,10 +48,15 @@ class ImageThemeSelection {
         primary: (json['primary'] as num?)?.toInt() ?? 0xFF4F7FD1,
         secondary: (json['secondary'] as num?)?.toInt() ?? 0xFFC77FA6,
         tertiary: (json['tertiary'] as num?)?.toInt() ?? 0xFF36A9D8,
-        overlay: ((json['overlay'] as num?)?.toDouble() ?? 0.58).clamp(
-          0.3,
-          0.85,
-        ),
+        lightOverlay:
+            ((json['light_overlay'] as num?)?.toDouble() ??
+                    ((json['overlay'] as num?)?.toDouble() ?? 0.58) * 0.82)
+                .clamp(0.12, 0.85),
+        darkOverlay:
+            ((json['dark_overlay'] as num?)?.toDouble() ??
+                    (json['overlay'] as num?)?.toDouble() ??
+                    0.58)
+                .clamp(0.3, 0.85),
         blur: ((json['blur'] as num?)?.toDouble() ?? 4).clamp(0, 8),
       );
 }
