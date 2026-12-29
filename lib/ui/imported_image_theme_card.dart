@@ -70,7 +70,10 @@ class _ImportedImageThemeCardState extends State<ImportedImageThemeCard> {
         '${dir.path}/custom_${DateTime.now().millisecondsSinceEpoch}$extension',
       );
       await File(picked.path).copy(copy.path);
-      final palette = await ImageThemeExtractor.fromFile(copy.path);
+      final palette = await ImageThemeExtractor.fromFile(
+        copy.path,
+        tuning: widget.controller.imageTuning,
+      );
       if (!mounted) return;
       widget.controller.applyImageTheme(
         ImageThemeSelection(

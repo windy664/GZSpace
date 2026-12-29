@@ -58,6 +58,29 @@ void main() {
     expect(palette.lightOverlay, inInclusiveRange(0.05, 0.85));
   });
 
+  test('遮罩微调参数会影响结果', () async {
+    final base = await ImageThemeExtractor.fromAsset(springCampusTheme.asset);
+    final stricter = await ImageThemeExtractor.fromAsset(
+      springCampusTheme.asset,
+      tuning: const ImageThemeTuning(contrastTarget: 7, extraOverlay: 0.05),
+    );
+    expect(stricter.darkOverlay, greaterThan(base.darkOverlay));
+  });
+
+  test('ImageThemeTuning JSON 往返', () {
+    const tuning = ImageThemeTuning(
+      contrastTarget: 7,
+      brightnessThreshold: 0.42,
+      extraOverlay: -0.08,
+      lightFloor: 0.6,
+    );
+    final restored = ImageThemeTuning.fromJson(tuning.toJson());
+    expect(restored.contrastTarget, 7);
+    expect(restored.brightnessThreshold, 0.42);
+    expect(restored.extraOverlay, -0.08);
+    expect(restored.lightFloor, 0.6);
+  });
+
   test('ImageThemeSelection JSON 往返', () {
     const theme = ImageThemeSelection(
       id: 'aqua_maid',

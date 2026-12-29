@@ -47,7 +47,10 @@ class _ImageThemeCardState extends State<ImageThemeCard> {
       return;
     }
     try {
-      final palette = await ImageThemeExtractor.fromAsset(widget.preset.asset);
+      final palette = await ImageThemeExtractor.fromAsset(
+        widget.preset.asset,
+        tuning: widget.controller.imageTuning,
+      );
       if (!mounted) return;
       setState(() => _palette = palette);
     } catch (error) {
@@ -56,9 +59,12 @@ class _ImageThemeCardState extends State<ImageThemeCard> {
     }
   }
 
-  void _apply() {
-    final palette = _palette;
-    if (palette == null) return;
+  Future<void> _apply() async {
+    final palette = await ImageThemeExtractor.fromAsset(
+      widget.preset.asset,
+      tuning: widget.controller.imageTuning,
+    );
+    if (!mounted) return;
     widget.controller.applyImageTheme(
       ImageThemeSelection(
         id: widget.preset.id,

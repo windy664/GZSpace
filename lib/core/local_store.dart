@@ -233,6 +233,7 @@ class UiState {
     this.backendId = '',
     this.modelId = '',
     this.imageTheme,
+    this.imageTuning = const ImageThemeTuning(),
   });
 
   final double sidebarWidth;
@@ -256,6 +257,9 @@ class UiState {
   /// 当前启用的图片主题；null 表示纯色主题。
   final ImageThemeSelection? imageTheme;
 
+  /// 图片主题遮罩微调。
+  final ImageThemeTuning imageTuning;
+
   Map<String, dynamic> toJson() => {
     'sidebar_width': sidebarWidth,
     'sidebar_collapsed': sidebarCollapsed,
@@ -266,6 +270,7 @@ class UiState {
     'backend_id': backendId,
     'model_id': modelId,
     if (imageTheme != null) 'image_theme': imageTheme!.toJson(),
+    'image_tuning': imageTuning.toJson(),
     'workspaces': workspaces.map((item) => item.toJson()).toList(),
   };
 
@@ -283,6 +288,11 @@ class UiState {
             json['image_theme'] as Map<String, dynamic>,
           )
         : null,
+    imageTuning: json['image_tuning'] is Map<String, dynamic>
+        ? ImageThemeTuning.fromJson(
+            json['image_tuning'] as Map<String, dynamic>,
+          )
+        : const ImageThemeTuning(),
     workspaces:
         (json['workspaces'] as List?)
             ?.whereType<Map<String, dynamic>>()

@@ -75,6 +75,56 @@ class ImageThemeSelection {
       );
 }
 
+/// 图片主题的遮罩微调参数。
+class ImageThemeTuning {
+  const ImageThemeTuning({
+    this.contrastTarget = 4.5,
+    this.brightnessThreshold = 0.5,
+    this.extraOverlay = 0,
+    this.lightFloor = 0.5,
+  });
+
+  /// WCAG 目标：3.0 / 4.5 / 7.0。
+  final double contrastTarget;
+
+  /// 感知亮度 >= 这个值算亮图（反衬用黑雾）。
+  final double brightnessThreshold;
+
+  /// 在所有计算结果上整体加减的遮罩量（-0.15 ~ +0.15）。
+  final double extraOverlay;
+
+  /// 浅色模式最低遮罩，防止数学够但视觉仍花。
+  final double lightFloor;
+
+  ImageThemeTuning copyWith({
+    double? contrastTarget,
+    double? brightnessThreshold,
+    double? extraOverlay,
+    double? lightFloor,
+  }) => ImageThemeTuning(
+    contrastTarget: contrastTarget ?? this.contrastTarget,
+    brightnessThreshold: brightnessThreshold ?? this.brightnessThreshold,
+    extraOverlay: extraOverlay ?? this.extraOverlay,
+    lightFloor: lightFloor ?? this.lightFloor,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'contrast_target': contrastTarget,
+    'brightness_threshold': brightnessThreshold,
+    'extra_overlay': extraOverlay,
+    'light_floor': lightFloor,
+  };
+
+  factory ImageThemeTuning.fromJson(Map<String, dynamic> json) =>
+      ImageThemeTuning(
+        contrastTarget: (json['contrast_target'] as num?)?.toDouble() ?? 4.5,
+        brightnessThreshold:
+            (json['brightness_threshold'] as num?)?.toDouble() ?? 0.5,
+        extraOverlay: (json['extra_overlay'] as num?)?.toDouble() ?? 0,
+        lightFloor: (json['light_floor'] as num?)?.toDouble() ?? 0.5,
+      );
+}
+
 /// 一张内置图片主题的元数据。
 class ImageThemePreset {
   const ImageThemePreset({

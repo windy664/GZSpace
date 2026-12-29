@@ -146,6 +146,7 @@ class AppController extends ChangeNotifier {
   /// 当前图片主题；null 表示纯色主题。
   ImageThemeSelection? imageTheme;
   final imageThemeNotifier = ValueNotifier<ImageThemeSelection?>(null);
+  ImageThemeTuning imageTuning = const ImageThemeTuning();
 
   /// 工作区（Codex 的 Project）。默认工作区始终存在。
   List<Workspace> workspaces = [const Workspace(id: 'default', name: '默认')];
@@ -368,6 +369,7 @@ class AppController extends ChangeNotifier {
       themeModeNotifier.value = themeMode;
       imageTheme = ui.imageTheme;
       imageThemeNotifier.value = imageTheme;
+      imageTuning = ui.imageTuning;
       selectedAccessMode = ui.accessModeId.isEmpty ? null : ui.accessModeId;
       selectedBackend = ui.backendId.isEmpty ? null : ui.backendId;
       selectedModel = ui.modelId.isEmpty ? null : ui.modelId;
@@ -400,6 +402,7 @@ class AppController extends ChangeNotifier {
         backendId: selectedBackend ?? '',
         modelId: selectedModel ?? '',
         imageTheme: imageTheme,
+        imageTuning: imageTuning,
         accessMode: switch (accessMode) {
           AccessMode.plan => 'plan',
           AccessMode.confirm => 'confirm',
@@ -422,6 +425,12 @@ class AppController extends ChangeNotifier {
   }
 
   /// 三态循环：跟随系统 → 浅色 → 深色 → 跟随系统。
+  void setImageTuning(ImageThemeTuning value) {
+    imageTuning = value;
+    _persistUi();
+    notifyListeners();
+  }
+
   void applyImageTheme(ImageThemeSelection? value) {
     imageTheme = value;
     imageThemeNotifier.value = value;

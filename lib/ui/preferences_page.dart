@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_controller.dart';
 import '../core/image_theme.dart';
 import 'image_theme_card.dart';
+import 'image_theme_extractor.dart';
 import 'imported_image_theme_card.dart';
 import 'model_icons.dart';
 import 'backdrop.dart';
@@ -130,6 +131,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
   double _temperature = 0.7;
   double _topP = 1.0;
   double _maxToolSteps = 8;
+  late ImageThemeTuning _tuning;
 
   final _toggles = <String, bool>{
     'restore_session': true,
@@ -195,6 +197,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
     _instructions = TextEditingController();
     _memoryInput = TextEditingController();
     _shortcutSearch = TextEditingController();
+    _tuning = widget.controller.imageTuning;
   }
 
   @override
@@ -446,6 +449,45 @@ class _PreferencesPageState extends State<PreferencesPage> {
     ];
   }
 
+  void _setTuning(ImageThemeTuning value) {
+    setState(() => _tuning = value);
+    widget.controller.setImageTuning(value);
+  }
+
+  Future<void> _retune() async {
+    final active = widget.controller.imageTheme;
+    if (active == null) return;
+    try {
+      final palette = active.filePath != null
+          ? await ImageThemeExtractor.fromFile(
+              active.filePath!,
+              tuning: _tuning,
+            )
+          : await ImageThemeExtractor.fromAsset(active.asset, tuning: _tuning);
+      if (!mounted) return;
+      widget.controller.applyImageTheme(
+        ImageThemeSelection(
+          id: active.id,
+          name: active.name,
+          asset: active.asset,
+          filePath: active.filePath,
+          primary: palette.primary,
+          secondary: palette.secondary,
+          tertiary: palette.tertiary,
+          brightness: palette.brightness == Brightness.dark ? 'dark' : 'light',
+          lightOverlay: palette.lightOverlay,
+          darkOverlay: palette.darkOverlay,
+          blur: palette.blur,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('重新计算失败：$error')));
+    }
+  }
+
   List<Widget> _appearance(BuildContext context) {
     final controller = widget.controller;
     final colors = [
@@ -463,6 +505,95 @@ class _PreferencesPageState extends State<PreferencesPage> {
       ],
       ImportedImageThemeCard(controller: widget.controller),
       const SizedBox(height: 14),
+      if (controller.imageTheme != null) ...[
+        _Card(
+          children: [
+            _PrefRow(
+              icon: Icons.tune,
+              title: '遮罩微调',
+              subtitle: '默认按图片反衬 + WCAG 计算；这里只做微调。',
+            ),
+            _PrefRow(
+              title: '对比度目标',
+              subtitle: '标准正文 4.5:1；更严格会更暗。',
+              trailing: SegmentedButton<double>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 3, label: Text('3:1')),
+                  ButtonSegment(value: 4.5, label: Text('4.5:1')),
+                  ButtonSegment(value: 7, label: Text('7:1')),
+                ],
+                selected: {_tuning.contrastTarget},
+                onSelectionChanged: (value) {
+                  _setTuning(_tuning.copyWith(contrastTarget: value.first));
+                  _retune();
+                },
+              ),
+            ),
+            _PrefRow(
+              title: '亮暗分界',
+              subtitle: '感知亮度高于此值算亮图，使用黑雾。',
+              trailing: Text(
+                _tuning.brightnessThreshold.toStringAsFixed(2),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Slider(
+                value: _tuning.brightnessThreshold,
+                min: 0.35,
+                max: 0.65,
+                divisions: 30,
+                onChanged: (value) =>
+                    _setTuning(_tuning.copyWith(brightnessThreshold: value)),
+                onChangeEnd: (_) => _retune(),
+              ),
+            ),
+            _PrefRow(
+              title: '整体加减遮罩',
+              subtitle: '负值更透，正值更实。',
+              trailing: Text(
+                '${(_tuning.extraOverlay * 100).round()}%',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Slider(
+                value: _tuning.extraOverlay,
+                min: -0.15,
+                max: 0.15,
+                divisions: 30,
+                onChanged: (value) =>
+                    _setTuning(_tuning.copyWith(extraOverlay: value)),
+                onChangeEnd: (_) => _retune(),
+              ),
+            ),
+            _PrefRow(
+              title: '浅色最低遮罩',
+              subtitle: '防止公式够、视觉仍被花纹干扰。',
+              trailing: Text(
+                '${(_tuning.lightFloor * 100).round()}%',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Slider(
+                value: _tuning.lightFloor,
+                min: 0.2,
+                max: 0.8,
+                divisions: 30,
+                onChanged: (value) =>
+                    _setTuning(_tuning.copyWith(lightFloor: value)),
+                onChangeEnd: (_) => _retune(),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+      ],
       _Card(
         children: [
           if (controller.imageTheme == null) ...[

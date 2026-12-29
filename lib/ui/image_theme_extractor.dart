@@ -6,6 +6,8 @@ import 'package:material_color_utilities/material_color_utilities.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:palette_generator_plus/palette_generator_plus.dart';
 
+import '../core/image_theme.dart';
+
 class ExtractedImageTheme {
   const ExtractedImageTheme({
     required this.primary,
@@ -32,8 +34,12 @@ class ImageThemeExtractor {
 
   static final _cache = <String, ExtractedImageTheme>{};
 
-  static Future<ExtractedImageTheme> fromAsset(String asset) async {
-    final cached = _cache['asset:$asset'];
+  static Future<ExtractedImageTheme> fromAsset(
+    String asset, {
+    ImageThemeTuning tuning = const ImageThemeTuning(),
+  }) async {
+    final key = 'asset:$asset:${tuning.toJson()}';
+    final cached = _cache[key];
     if (cached != null) return cached;
     final data = await rootBundle.load(asset);
     final palette = await PaletteGenerator.fromImageProvider(
@@ -44,15 +50,18 @@ class ImageThemeExtractor {
       timeout: Duration.zero,
     );
     final luma = await _luminanceStats(data.buffer.asUint8List());
-    final theme = _fromPalette(palette, luma);
-    _cache['asset:$asset'] = theme;
+    final theme = _fromPalette(palette, luma, tuning);
+    _cache[key] = theme;
     return theme;
   }
 
-  static Future<ExtractedImageTheme> fromFile(String path) async {
+  static Future<ExtractedImageTheme> fromFile(
+    String path, {
+    ImageThemeTuning tuning = const ImageThemeTuning(),
+  }) async {
     final file = File(path);
     final stamp = await file.lastModified();
-    final key = 'file:$path:${stamp.millisecondsSinceEpoch}';
+    final key = 'file:$path:${stamp.millisecondsSinceEpoch}:${tuning.toJson()}';
     final cached = _cache[key];
     if (cached != null) return cached;
     final bytes = await file.readAsBytes();
@@ -64,7 +73,7 @@ class ImageThemeExtractor {
       timeout: Duration.zero,
     );
     final luma = await _luminanceStats(bytes);
-    final theme = _fromPalette(palette, luma);
+    final theme = _fromPalette(palette, luma, tuning);
     _cache[key] = theme;
     return theme;
   }
@@ -100,6 +109,7 @@ class ImageThemeExtractor {
   static ExtractedImageTheme _fromPalette(
     PaletteGenerator palette,
     ({double p05, double p95, double mean}) luma,
+    ImageThemeTuning tuning,
   ) {
     final colors = [
       for (final item in palette.paletteColors)
@@ -125,23 +135,25 @@ class ImageThemeExtractor {
       imageLuminance: luma.p05,
       whiteScrim: true,
       textLuminance: relativeLuminance(const Color(0xFF1C1B1F)),
-      target: WcagLevel.aa.minimumContrast,
-    ).clamp(0.50, 0.85);
+      target: tuning.contrastTarget,
+    ).clamp(tuning.lightFloor, 0.85);
     final darkOverlay = _minimumScrim(
       imageLuminance: luma.p95,
       whiteScrim: false,
       textLuminance: relativeLuminance(const Color(0xFFE6E1E5)),
-      target: WcagLevel.aa.minimumContrast,
-    ).clamp(0.30, 0.88);
+      target: tuning.contrastTarget,
+    ).clamp(0.30, 0.90);
 
     return ExtractedImageTheme(
       primary: _tone(primary, tone: 48, minChroma: 24, maxChroma: 64),
       secondary: _tone(secondary, tone: 55, minChroma: 16, maxChroma: 44),
       tertiary: _tone(tertiary, tone: 58, minChroma: 20, maxChroma: 52),
       // 反衬：亮图用黑雾 + 浅色字，暗图用白雾 + 深色字。
-      brightness: luma.mean >= 0.5 ? Brightness.dark : Brightness.light,
-      lightOverlay: lightOverlay,
-      darkOverlay: darkOverlay,
+      brightness: luma.mean >= tuning.brightnessThreshold
+          ? Brightness.dark
+          : Brightness.light,
+      lightOverlay: (lightOverlay + tuning.extraOverlay).clamp(0.05, 0.95),
+      darkOverlay: (darkOverlay + tuning.extraOverlay).clamp(0.05, 0.95),
       blur: 4,
     );
   }

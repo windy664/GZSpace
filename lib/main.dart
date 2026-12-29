@@ -70,9 +70,10 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
     final active = widget.controller.imageTheme;
     if (active == null) return;
     try {
+      final tuning = widget.controller.imageTuning;
       final palette = active.filePath != null
-          ? await ImageThemeExtractor.fromFile(active.filePath!)
-          : await ImageThemeExtractor.fromAsset(active.asset);
+          ? await ImageThemeExtractor.fromFile(active.filePath!, tuning: tuning)
+          : await ImageThemeExtractor.fromAsset(active.asset, tuning: tuning);
       final next = ImageThemeSelection(
         id: active.id,
         name: active.name,
