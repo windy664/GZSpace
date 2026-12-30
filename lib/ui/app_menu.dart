@@ -176,6 +176,7 @@ class _MenuSurface extends StatelessWidget {
           autofocus: true,
           child: Material(
             color: theme.colorScheme.surface,
+            surfaceTintColor: Colors.transparent,
             elevation: 8,
             borderRadius: BorderRadius.circular(12),
             clipBehavior: Clip.antiAlias,

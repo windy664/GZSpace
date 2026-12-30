@@ -178,9 +178,9 @@ ThemeData _imageThemeData(ImageThemeSelection theme, Brightness brightness) {
     surfaceBright: glass(base.surfaceBright, 0.66),
     surfaceContainerLowest: glass(base.surfaceContainerLowest, 0.82),
     surfaceContainerLow: glass(base.surfaceContainerLow, 0.90),
-    surfaceContainer: glass(base.surfaceContainer, 0.90),
-    surfaceContainerHigh: glass(base.surfaceContainerHigh, 0.94),
-    surfaceContainerHighest: glass(base.surfaceContainerHighest, 0.94),
+    surfaceContainer: glass(base.surfaceContainer, 0.62),
+    surfaceContainerHigh: glass(base.surfaceContainerHigh, 0.62),
+    surfaceContainerHighest: glass(base.surfaceContainerHighest, 0.62),
   );
   return flex.copyWith(
     colorScheme: scheme,
