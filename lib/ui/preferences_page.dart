@@ -506,83 +506,10 @@ class _PreferencesPageState extends State<PreferencesPage> {
       children: [
         _PrefRow(
           icon: Icons.tune,
-          title: '图片主题计算',
-          subtitle: '按公式处理顺序：取色 → 亮暗 → 遮罩 → 材质 → 背景。',
+          title: '自动计算参数',
+          subtitle: '只保留会参与自动计算的输入参数，中间量不再暴露。',
         ),
-        _stage('01 取色', 'palette_generator_plus → HCT 调色'),
-        _tuningSlider(
-          '主色 tone',
-          _tuning.primaryTone,
-          20,
-          80,
-          60,
-          (v) => _setTuning(_tuning.copyWith(primaryTone: v)),
-        ),
-        _tuningSlider(
-          '主色 chroma 下限',
-          _tuning.primaryMinChroma,
-          0,
-          100,
-          100,
-          (v) => _setTuning(_tuning.copyWith(primaryMinChroma: v)),
-        ),
-        _tuningSlider(
-          '主色 chroma 上限',
-          _tuning.primaryMaxChroma,
-          0,
-          140,
-          140,
-          (v) => _setTuning(_tuning.copyWith(primaryMaxChroma: v)),
-        ),
-        _tuningSlider(
-          '次色 tone',
-          _tuning.secondaryTone,
-          20,
-          80,
-          60,
-          (v) => _setTuning(_tuning.copyWith(secondaryTone: v)),
-        ),
-        _tuningSlider(
-          '次色 chroma 下限',
-          _tuning.secondaryMinChroma,
-          0,
-          100,
-          100,
-          (v) => _setTuning(_tuning.copyWith(secondaryMinChroma: v)),
-        ),
-        _tuningSlider(
-          '次色 chroma 上限',
-          _tuning.secondaryMaxChroma,
-          0,
-          140,
-          140,
-          (v) => _setTuning(_tuning.copyWith(secondaryMaxChroma: v)),
-        ),
-        _tuningSlider(
-          '点缀 tone',
-          _tuning.tertiaryTone,
-          20,
-          80,
-          60,
-          (v) => _setTuning(_tuning.copyWith(tertiaryTone: v)),
-        ),
-        _tuningSlider(
-          '点缀 chroma 下限',
-          _tuning.tertiaryMinChroma,
-          0,
-          100,
-          100,
-          (v) => _setTuning(_tuning.copyWith(tertiaryMinChroma: v)),
-        ),
-        _tuningSlider(
-          '点缀 chroma 上限',
-          _tuning.tertiaryMaxChroma,
-          0,
-          140,
-          140,
-          (v) => _setTuning(_tuning.copyWith(tertiaryMaxChroma: v)),
-        ),
-        _stage('02 亮暗反衬', '平均感知亮度 >= 分界 → 黑雾 + 浅色字'),
+        _stage('01 亮暗反衬', '平均感知亮度 >= 分界 → 黑雾 + 浅色字'),
         _tuningSlider(
           '亮暗分界',
           _tuning.brightnessThreshold,
@@ -591,7 +518,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
           30,
           (v) => _setTuning(_tuning.copyWith(brightnessThreshold: v)),
         ),
-        _stage('03 遮罩强度', 'WCAG 对比度 + 上下限钳制'),
+        _stage('02 遮罩强度', 'WCAG 对比度 + 感知下限'),
         _PrefRow(
           title: '对比度目标',
           subtitle: '标准正文 4.5:1；更严格会更暗。',
@@ -625,57 +552,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
           30,
           (v) => _setTuning(_tuning.copyWith(extraOverlay: v)),
         ),
-        _tuningSlider(
-          '浅色最高遮罩',
-          _tuning.lightMaxOverlay,
-          0.3,
-          1,
-          70,
-          (v) => _setTuning(_tuning.copyWith(lightMaxOverlay: v)),
-        ),
-        _tuningSlider(
-          '深色最低遮罩',
-          _tuning.darkMinOverlay,
-          0,
-          1,
-          100,
-          (v) => _setTuning(_tuning.copyWith(darkMinOverlay: v)),
-        ),
-        _tuningSlider(
-          '深色最高遮罩',
-          _tuning.darkMaxOverlay,
-          0,
-          1,
-          100,
-          (v) => _setTuning(_tuning.copyWith(darkMaxOverlay: v)),
-        ),
-        _tuningSlider(
-          '最终最低遮罩',
-          _tuning.overlayMin,
-          0,
-          1,
-          100,
-          (v) => _setTuning(_tuning.copyWith(overlayMin: v)),
-        ),
-        _tuningSlider(
-          '最终最高遮罩',
-          _tuning.overlayMax,
-          0,
-          1,
-          100,
-          (v) => _setTuning(_tuning.copyWith(overlayMax: v)),
-        ),
-        _colorParam(
-          '浅色文字色',
-          _tuning.lightTextColor,
-          (v) => _setTuning(_tuning.copyWith(lightTextColor: v)),
-        ),
-        _colorParam(
-          '深色文字色',
-          _tuning.darkTextColor,
-          (v) => _setTuning(_tuning.copyWith(darkTextColor: v)),
-        ),
-        _stage('04 表面材质', 'surfaceAlpha = 1 - 透图比例 / (1 - 遮罩)'),
+        _stage('03 表面材质', 'surfaceAlpha = 1 - 透图比例 / (1 - 遮罩)'),
         _PrefRow(
           title: '界面材质不透明度',
           subtitle: '卡片、菜单、选中行统一使用。',
@@ -699,16 +576,6 @@ class _PreferencesPageState extends State<PreferencesPage> {
             },
           ),
         ),
-        _tuningSlider(
-          '材质不透明度（拖动即手动）',
-          _tuning.autoSurfaceOpacity ? autoSurface : _tuning.surfaceOpacity,
-          0.25,
-          1,
-          15,
-          (v) => _setTuning(
-            _tuning.copyWith(autoSurfaceOpacity: false, surfaceOpacity: v),
-          ),
-        ),
         if (_tuning.autoSurfaceOpacity)
           _tuningSlider(
             '自动计算基准',
@@ -719,61 +586,14 @@ class _PreferencesPageState extends State<PreferencesPage> {
             (v) => _setTuning(_tuning.copyWith(autoShowThrough: v)),
           ),
         _tuningSlider(
-          '材质最低不透明度',
-          _tuning.surfaceMin,
-          0.1,
+          '材质不透明度（拖动即手动）',
+          _tuning.autoSurfaceOpacity ? autoSurface : _tuning.surfaceOpacity,
+          0.25,
           1,
-          90,
-          (v) => _setTuning(_tuning.copyWith(surfaceMin: v)),
-        ),
-        _tuningSlider(
-          '材质最高不透明度',
-          _tuning.surfaceMax,
-          0.1,
-          1,
-          90,
-          (v) => _setTuning(_tuning.copyWith(surfaceMax: v)),
-        ),
-        _stage('05 背景渲染', '背景 tint + 采样 / 缓存'),
-        _tuningSlider(
-          '深色背景 tint',
-          _tuning.darkTint,
-          0,
-          0.3,
-          30,
-          (v) => _setTuning(_tuning.copyWith(darkTint: v)),
-        ),
-        _tuningSlider(
-          '浅色背景 tint',
-          _tuning.lightTint,
-          0,
-          0.3,
-          30,
-          (v) => _setTuning(_tuning.copyWith(lightTint: v)),
-        ),
-        _tuningSlider(
-          '亮度统计宽度',
-          _tuning.statsWidth.toDouble(),
-          80,
-          320,
-          24,
-          (v) => _setTuning(_tuning.copyWith(statsWidth: v.round())),
-        ),
-        _tuningSlider(
-          '背景缓存宽度',
-          _tuning.cacheWidth.toDouble(),
-          640,
-          2560,
-          24,
-          (v) => _setTuning(_tuning.copyWith(cacheWidth: v.round())),
-        ),
-        _tuningSlider(
-          '二分迭代次数',
-          _tuning.binaryIterations.toDouble(),
-          8,
-          40,
-          32,
-          (v) => _setTuning(_tuning.copyWith(binaryIterations: v.round())),
+          15,
+          (v) => _setTuning(
+            _tuning.copyWith(autoSurfaceOpacity: false, surfaceOpacity: v),
+          ),
         ),
         _PrefRow(
           icon: Icons.restart_alt,
@@ -849,41 +669,6 @@ class _PreferencesPageState extends State<PreferencesPage> {
           onChangeEnd: (_) => _retune(),
         ),
       ],
-    );
-  }
-
-  Widget _colorParam(String label, int value, ValueChanged<int> onChanged) {
-    final hex =
-        '#${(value & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(label, style: Theme.of(context).textTheme.bodySmall),
-          ),
-          SizedBox(
-            width: 110,
-            child: TextFormField(
-              initialValue: hex,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-              decoration: const InputDecoration(
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
-              onFieldSubmitted: (raw) {
-                final parsed = int.tryParse(
-                  raw.replaceAll('#', '').replaceAll('0x', ''),
-                  radix: 16,
-                );
-                if (parsed == null) return;
-                onChanged(0xFF000000 | (parsed & 0xFFFFFF));
-                _retune();
-              },
-            ),
-          ),
-        ],
-      ),
     );
   }
 
