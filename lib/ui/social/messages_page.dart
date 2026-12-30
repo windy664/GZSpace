@@ -1739,11 +1739,7 @@ class _ThreadPaneState extends State<_ThreadPane> {
     return Column(
       children: [
         DecoratedBox(
-          decoration: BoxDecoration(
-            color: hasImageBackdrop(context)
-                ? theme.colorScheme.surfaceContainerLow
-                : Colors.transparent,
-          ),
+          decoration: const BoxDecoration(color: Colors.transparent),
           child: SizedBox(
             height: 56,
             child: Padding(
@@ -1821,7 +1817,9 @@ class _ThreadPaneState extends State<_ThreadPane> {
           child: Stack(
             children: [
               Container(
-                color: theme.colorScheme.surfaceContainerLowest,
+                color: hasImageBackdrop(context)
+                    ? Colors.transparent
+                    : theme.colorScheme.surfaceContainerLowest,
                 child: widget.loading && messages.isEmpty
                     ? const Center(child: CircularProgressIndicator())
                     : messages.isEmpty
