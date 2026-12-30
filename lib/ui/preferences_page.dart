@@ -132,6 +132,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
   double _topP = 1.0;
   double _maxToolSteps = 8;
   late ImageThemeTuning _tuning;
+  bool _showAdvancedParams = false;
 
   final _toggles = <String, bool>{
     'restore_session': true,
@@ -985,11 +986,23 @@ class _PreferencesPageState extends State<PreferencesPage> {
                 child: const Text('恢复默认'),
               ),
             ),
+            _PrefRow(
+              icon: Icons.code,
+              title: '高级参数',
+              subtitle: 'HCT、钳制、采样、缓存等公式常量；默认隐藏。',
+              trailing: Switch.adaptive(
+                value: _showAdvancedParams,
+                onChanged: (value) =>
+                    setState(() => _showAdvancedParams = value),
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 14),
-        _advancedThemeCard(context),
-        const SizedBox(height: 14),
+        if (_showAdvancedParams) ...[
+          _advancedThemeCard(context),
+          const SizedBox(height: 14),
+        ],
       ],
       _Card(
         children: [
