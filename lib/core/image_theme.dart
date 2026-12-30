@@ -82,6 +82,7 @@ class ImageThemeTuning {
     this.brightnessThreshold = 0.5,
     this.extraOverlay = -0.15,
     this.lightFloor = 0.5,
+    this.surfaceOpacity = 0.62,
   });
 
   /// WCAG 目标：3.0 / 4.5 / 7.0。
@@ -96,16 +97,21 @@ class ImageThemeTuning {
   /// 浅色模式最低遮罩，防止数学够但视觉仍花。
   final double lightFloor;
 
+  /// 所有界面表面（卡片、菜单、选中行）的统一不透明度。
+  final double surfaceOpacity;
+
   ImageThemeTuning copyWith({
     double? contrastTarget,
     double? brightnessThreshold,
     double? extraOverlay,
     double? lightFloor,
+    double? surfaceOpacity,
   }) => ImageThemeTuning(
     contrastTarget: contrastTarget ?? this.contrastTarget,
     brightnessThreshold: brightnessThreshold ?? this.brightnessThreshold,
     extraOverlay: extraOverlay ?? this.extraOverlay,
     lightFloor: lightFloor ?? this.lightFloor,
+    surfaceOpacity: surfaceOpacity ?? this.surfaceOpacity,
   );
 
   Map<String, dynamic> toJson() => {
@@ -113,6 +119,7 @@ class ImageThemeTuning {
     'brightness_threshold': brightnessThreshold,
     'extra_overlay': extraOverlay,
     'light_floor': lightFloor,
+    'surface_opacity': surfaceOpacity,
   };
 
   factory ImageThemeTuning.fromJson(Map<String, dynamic> json) =>
@@ -122,6 +129,7 @@ class ImageThemeTuning {
             (json['brightness_threshold'] as num?)?.toDouble() ?? 0.5,
         extraOverlay: (json['extra_overlay'] as num?)?.toDouble() ?? -0.15,
         lightFloor: (json['light_floor'] as num?)?.toDouble() ?? 0.5,
+        surfaceOpacity: (json['surface_opacity'] as num?)?.toDouble() ?? 0.62,
       );
 }
 

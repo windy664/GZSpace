@@ -593,9 +593,29 @@ class _PreferencesPageState extends State<PreferencesPage> {
               ),
             ),
             _PrefRow(
+              title: '界面材质不透明度',
+              subtitle: '卡片、菜单、选中行统一使用这个透明度。',
+              trailing: Text(
+                '${(_tuning.surfaceOpacity * 100).round()}%',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Slider(
+                value: _tuning.surfaceOpacity,
+                min: 0.25,
+                max: 1,
+                divisions: 15,
+                onChanged: (value) =>
+                    _setTuning(_tuning.copyWith(surfaceOpacity: value)),
+                onChangeEnd: (_) => _retune(),
+              ),
+            ),
+            _PrefRow(
               icon: Icons.restart_alt,
               title: '恢复默认',
-              subtitle: '对比度 4.5:1、亮暗分界 0.50、额外偏移 -15%、浅色下限 50%。',
+              subtitle: '对比度 4.5:1、亮暗分界 0.50、额外偏移 -15%、浅色下限 50%、材质 62%。',
               trailing: OutlinedButton(
                 onPressed: _resetTuning,
                 child: const Text('恢复默认'),

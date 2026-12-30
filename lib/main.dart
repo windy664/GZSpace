@@ -119,8 +119,18 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
               title: 'GZSpace',
               debugShowCheckedModeBanner: false,
               // 默认白天模式（不跟随系统），夜间主题留着备用。
-              theme: _buildTheme(seed, Brightness.light, imageTheme),
-              darkTheme: _buildTheme(seed, Brightness.dark, imageTheme),
+              theme: _buildTheme(
+                seed,
+                Brightness.light,
+                imageTheme,
+                widget.controller.imageTuning,
+              ),
+              darkTheme: _buildTheme(
+                seed,
+                Brightness.dark,
+                imageTheme,
+                widget.controller.imageTuning,
+              ),
               themeMode: imageTheme == null
                   ? switch (mode) {
                       AppThemeMode.light => ThemeMode.light,
@@ -152,7 +162,11 @@ class _GzSpaceAppState extends State<GzSpaceApp> {
   }
 }
 
-ThemeData _imageThemeData(ImageThemeSelection theme, Brightness brightness) {
+ThemeData _imageThemeData(
+  ImageThemeSelection theme,
+  Brightness brightness,
+  ImageThemeTuning tuning,
+) {
   final colors = FlexSchemeColor.from(
     primary: Color(theme.primary),
     secondary: Color(theme.secondary),
@@ -171,16 +185,17 @@ ThemeData _imageThemeData(ImageThemeSelection theme, Brightness brightness) {
           blendLevel: 10,
         );
   final base = flex.colorScheme;
-  Color glass(Color color, double alpha) => color.withValues(alpha: alpha);
+  final alpha = tuning.surfaceOpacity.clamp(0.2, 1.0);
+  Color glass(Color color) => color.withValues(alpha: alpha);
   final scheme = base.copyWith(
-    surface: glass(base.surface, 0.62),
-    surfaceDim: glass(base.surfaceDim, 0.55),
-    surfaceBright: glass(base.surfaceBright, 0.66),
-    surfaceContainerLowest: glass(base.surfaceContainerLowest, 0.82),
-    surfaceContainerLow: glass(base.surfaceContainerLow, 0.90),
-    surfaceContainer: glass(base.surfaceContainer, 0.62),
-    surfaceContainerHigh: glass(base.surfaceContainerHigh, 0.62),
-    surfaceContainerHighest: glass(base.surfaceContainerHighest, 0.62),
+    surface: glass(base.surface),
+    surfaceDim: glass(base.surfaceDim),
+    surfaceBright: glass(base.surfaceBright),
+    surfaceContainerLowest: glass(base.surfaceContainerLowest),
+    surfaceContainerLow: glass(base.surfaceContainerLow),
+    surfaceContainer: glass(base.surfaceContainer),
+    surfaceContainerHigh: glass(base.surfaceContainerHigh),
+    surfaceContainerHighest: glass(base.surfaceContainerHighest),
   );
   return flex.copyWith(
     colorScheme: scheme,
@@ -197,10 +212,11 @@ ThemeData _buildTheme(
   Color seed,
   Brightness brightness, [
   ImageThemeSelection? imageTheme,
+  ImageThemeTuning tuning = const ImageThemeTuning(),
 ]) {
   final imageBase = imageTheme == null
       ? null
-      : _imageThemeData(imageTheme, brightness);
+      : _imageThemeData(imageTheme, brightness, tuning);
   final scheme =
       imageBase?.colorScheme ??
       ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
