@@ -449,7 +449,9 @@ class _ScheduleViewState extends State<ScheduleView> {
           _weekBar(theme),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: _load,
+              onRefresh: () async {
+                await Future.wait([_load(), widget.controller.refreshTodos()]);
+              },
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.only(bottom: 40),
@@ -468,9 +470,9 @@ class _ScheduleViewState extends State<ScheduleView> {
                       onNext: () => _shiftPage(1),
                     ),
                   const SizedBox(height: 24),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20),
-                    child: _TodoCard(),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: _TodoCard(controller: widget.controller),
                   ),
                 ],
               ),
@@ -963,49 +965,26 @@ class _EmptyHint extends StatelessWidget {
   }
 }
 
-/// 长期待办（演示）：复选框 + 内容，勾选后划线；可随手添加。
+/// 待办卡：接 Ru41 的 `/api/v1/todos`，按总览五个视图合成一条列表。
+///
+/// 勾选 → `todos.complete`；输入 → `todos.create`。
 class _TodoCard extends StatefulWidget {
-  const _TodoCard();
+  const _TodoCard({required this.controller});
+
+  final AppController controller;
 
   @override
   State<_TodoCard> createState() => _TodoCardState();
 }
 
-class _DemoTodo {
-  _DemoTodo(this.title, {this.done = false});
-
-  final String title;
-  bool done;
-
-  /// 完成序号：越大越新，用来把刚完成的排到已完成区最上面。
-  int? stamp;
-}
-
 class _TodoCardState extends State<_TodoCard> {
-  final _items = <_DemoTodo>[
-    _DemoTodo('读完《操作系统概念》第 6–8 章'),
-    _DemoTodo('把 GZSpace 的知识库接上后端'),
-    _DemoTodo('整理本学期所有课程笔记', done: true),
-    _DemoTodo('每周跑三次 5 公里'),
-  ];
   final _input = TextEditingController();
   final _focus = FocusNode();
-  int _stamp = 0;
 
-  /// 未完成的在上（保持添加顺序），已完成的在下（最新完成的在最上面）。
-  List<_DemoTodo> get _ordered {
-    final open = _items.where((item) => !item.done).toList();
-    final done = _items.where((item) => item.done).toList()
-      ..sort((a, b) => (b.stamp ?? 0).compareTo(a.stamp ?? 0));
-    return [...open, ...done];
-  }
-
-  void _toggle(_DemoTodo item) {
-    setState(() {
-      item.done = !item.done;
-      item.stamp = item.done ? ++_stamp : null;
-    });
-  }
+  /// 已经点了勾、等碎纸动画播完再发请求的条目（乐观完成）。
+  final _leaving = <String>{};
+  bool _adding = false;
+  bool _requested = false;
 
   @override
   void dispose() {
@@ -1014,129 +993,211 @@ class _TodoCardState extends State<_TodoCard> {
     super.dispose();
   }
 
-  int get _doneCount => _items.where((item) => item.done).length;
+  /// 逾期 → 今天 → 近期 → 长期 → 未排期，后端已按视图分好组。
+  List<TodoItem> get _items {
+    final overview = widget.controller.todos;
+    if (overview == null) return const [];
+    return [
+      ...overview.overdue,
+      ...overview.today,
+      ...overview.recent,
+      ...overview.longTerm,
+      ...overview.inbox,
+    ];
+  }
 
-  void _add() {
+  void _snack(String text) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.showSnackBar(
+      SnackBar(content: Text(text), duration: const Duration(seconds: 2)),
+    );
+  }
+
+  Future<void> _complete(TodoItem item) async {
+    if (_leaving.contains(item.id)) return;
+    setState(() => _leaving.add(item.id));
+    // 等碎纸播到一半再落库，动画和网络不互相卡。
+    await Future<void>.delayed(const Duration(milliseconds: 380));
+    final ok = await widget.controller.todoAction(
+      'todos.complete',
+      id: item.id,
+    );
+    if (!mounted) return;
+    setState(() => _leaving.remove(item.id));
+    if (!ok) {
+      _snack('完成失败：${widget.controller.lastError ?? '接口不可用'}');
+    }
+  }
+
+  Future<void> _add() async {
     final text = _input.text.trim();
-    if (text.isEmpty) return;
-    setState(() => _items.add(_DemoTodo(text)));
-    _input.clear();
-    _focus.requestFocus();
+    if (text.isEmpty || _adding) return;
+    setState(() => _adding = true);
+    final ok = await widget.controller.createTodo(title: text);
+    if (!mounted) return;
+    setState(() => _adding = false);
+    if (ok) {
+      _input.clear();
+      _focus.requestFocus();
+    } else {
+      _snack('添加失败：${widget.controller.lastError ?? '接口不可用'}');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 12, 8),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.checklist_rtl,
-                  size: 18,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  '待办',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    '长期 · 演示',
-                    style: theme.textTheme.labelSmall?.copyWith(
+    // 跟课表卡片同一套主题着色：主色淡底 + 主色描边。
+    final accent = theme.colorScheme.primary;
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final items = _items;
+        final connected = widget.controller.transport != null;
+        // 连接晚于页面时补拉一次，别一直停在「正在读取待办…」。
+        if (connected && widget.controller.todos == null && !_requested) {
+          _requested = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) widget.controller.refreshTodos();
+          });
+        }
+        return Container(
+          decoration: BoxDecoration(
+            color: Color.alphaBlend(
+              accent.withValues(alpha: 0.16),
+              theme.colorScheme.surface,
+            ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: accent.withValues(alpha: 0.30)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 12, 8),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.checklist_rtl,
+                      size: 18,
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  '$_doneCount / ${_items.length}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.outline,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // 固定行高 + AnimatedPositioned：勾选后整行平滑滑到已完成区。
-          SizedBox(
-            height: _ordered.length * _todoRowHeight,
-            child: Stack(
-              children: [
-                for (var index = 0; index < _ordered.length; index++)
-                  AnimatedPositioned(
-                    key: ValueKey(_ordered[index].title),
-                    duration: const Duration(milliseconds: 420),
-                    curve: Curves.easeOutCubic,
-                    top: index * _todoRowHeight,
-                    left: 0,
-                    right: 0,
-                    height: _todoRowHeight,
-                    child: _TodoRow(
-                      item: _ordered[index],
-                      onToggle: () => _toggle(_ordered[index]),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-            child: Row(
-              children: [
-                Icon(Icons.add, size: 16, color: theme.colorScheme.outline),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: _input,
-                    focusNode: _focus,
-                    onSubmitted: (_) => _add(),
-                    style: theme.textTheme.bodyMedium,
-                    decoration: InputDecoration(
-                      isCollapsed: true,
-                      hintText: '添加长期待办…',
-                      hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.outline,
+                    const SizedBox(width: 8),
+                    Text(
+                      '待办',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
                       ),
-                      border: InputBorder.none,
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        '全部',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${items.length}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.outline,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (items.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+                  child: Text(
+                    !connected
+                        ? '未连接后端'
+                        : widget.controller.todos == null
+                        ? '正在读取待办…'
+                        : '没有待办',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.outline,
                     ),
                   ),
+                )
+              else
+                // 固定行高 + AnimatedPositioned：完成后整行平滑上移。
+                SizedBox(
+                  height: items.length * _todoRowHeight,
+                  child: Stack(
+                    children: [
+                      for (var index = 0; index < items.length; index++)
+                        AnimatedPositioned(
+                          key: ValueKey(items[index].id),
+                          duration: const Duration(milliseconds: 420),
+                          curve: Curves.easeOutCubic,
+                          top: index * _todoRowHeight,
+                          left: 0,
+                          right: 0,
+                          height: _todoRowHeight,
+                          child: _TodoRow(
+                            item: items[index],
+                            done: _leaving.contains(items[index].id),
+                            onToggle: () => _complete(items[index]),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                child: Row(
+                  children: [
+                    Icon(Icons.add, size: 16, color: theme.colorScheme.outline),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _input,
+                        focusNode: _focus,
+                        enabled: connected,
+                        onSubmitted: (_) => _add(),
+                        style: theme.textTheme.bodyMedium,
+                        decoration: InputDecoration(
+                          isCollapsed: true,
+                          hintText: connected ? '添加待办…' : '未连接后端',
+                          hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.outline,
+                          ),
+                          border: InputBorder.none,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
 class _TodoRow extends StatefulWidget {
-  const _TodoRow({required this.item, required this.onToggle});
+  const _TodoRow({
+    required this.item,
+    required this.done,
+    required this.onToggle,
+  });
 
-  final _DemoTodo item;
+  final TodoItem item;
+  final bool done;
   final VoidCallback onToggle;
 
   @override
@@ -1164,7 +1225,7 @@ class _TodoRowState extends State<_TodoRow>
   void didUpdateWidget(covariant _TodoRow oldWidget) {
     super.didUpdateWidget(oldWidget);
     // 只在「勾上」的瞬间碎一次；取消勾选不播。
-    if (!oldWidget.item.done && widget.item.done) {
+    if (!oldWidget.done && widget.done) {
       setState(() => _crumbling = true);
       _crumble.forward(from: 0);
     }
@@ -1179,7 +1240,7 @@ class _TodoRowState extends State<_TodoRow>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final done = widget.item.done;
+    final done = widget.done;
     final style = theme.textTheme.bodyMedium!.copyWith(
       color: done ? theme.colorScheme.outline : theme.colorScheme.onSurface,
       decoration: done ? TextDecoration.lineThrough : TextDecoration.none,
