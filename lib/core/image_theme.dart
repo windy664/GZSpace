@@ -83,6 +83,8 @@ class ImageThemeTuning {
     this.extraOverlay = -0.15,
     this.lightFloor = 0.5,
     this.surfaceOpacity = 0.62,
+    this.autoSurfaceOpacity = true,
+    this.autoShowThrough = 0.15,
   });
 
   /// WCAG 目标：3.0 / 4.5 / 7.0。
@@ -100,18 +102,36 @@ class ImageThemeTuning {
   /// 所有界面表面（卡片、菜单、选中行）的统一不透明度。
   final double surfaceOpacity;
 
+  /// 按遮罩强度自动计算表面不透明度。
+  final bool autoSurfaceOpacity;
+
+  /// 自动计算的基准：卡片下最多透出多少图片。
+  final double autoShowThrough;
+
+  static double autoSurfaceAlpha(
+    double scrimAlpha, {
+    double showThrough = 0.15,
+  }) {
+    final scrim = scrimAlpha.clamp(0.0, 0.9);
+    final target = showThrough.clamp(0.02, 0.4);
+    return (1 - target / (1 - scrim)).clamp(0.25, 0.95);
+  }
+
   ImageThemeTuning copyWith({
     double? contrastTarget,
     double? brightnessThreshold,
     double? extraOverlay,
     double? lightFloor,
     double? surfaceOpacity,
+    bool? autoSurfaceOpacity,
+    double? autoShowThrough,
   }) => ImageThemeTuning(
     contrastTarget: contrastTarget ?? this.contrastTarget,
     brightnessThreshold: brightnessThreshold ?? this.brightnessThreshold,
     extraOverlay: extraOverlay ?? this.extraOverlay,
     lightFloor: lightFloor ?? this.lightFloor,
     surfaceOpacity: surfaceOpacity ?? this.surfaceOpacity,
+    autoSurfaceOpacity: autoSurfaceOpacity ?? this.autoSurfaceOpacity,
   );
 
   Map<String, dynamic> toJson() => {
@@ -120,6 +140,8 @@ class ImageThemeTuning {
     'extra_overlay': extraOverlay,
     'light_floor': lightFloor,
     'surface_opacity': surfaceOpacity,
+    'auto_surface_opacity': autoSurfaceOpacity,
+    'auto_show_through': autoShowThrough,
   };
 
   factory ImageThemeTuning.fromJson(Map<String, dynamic> json) =>

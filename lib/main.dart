@@ -185,7 +185,15 @@ ThemeData _imageThemeData(
           blendLevel: 10,
         );
   final base = flex.colorScheme;
-  final alpha = tuning.surfaceOpacity.clamp(0.2, 1.0);
+  final scrim = brightness == Brightness.dark
+      ? theme.darkOverlay
+      : theme.lightOverlay;
+  final alpha = tuning.autoSurfaceOpacity
+      ? ImageThemeTuning.autoSurfaceAlpha(
+          scrim,
+          showThrough: tuning.autoShowThrough,
+        )
+      : tuning.surfaceOpacity.clamp(0.2, 1.0);
   Color glass(Color color) => color.withValues(alpha: alpha);
   final scheme = base.copyWith(
     surface: glass(base.surface),

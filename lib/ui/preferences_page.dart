@@ -500,6 +500,16 @@ class _PreferencesPageState extends State<PreferencesPage> {
       const Color(0xFFEF4444),
       const Color(0xFF64748B),
     ];
+    final activeTheme = controller.imageTheme;
+    final scrim = activeTheme == null
+        ? 0.6
+        : activeTheme.brightness == 'dark'
+        ? activeTheme.darkOverlay
+        : activeTheme.lightOverlay;
+    final autoSurface = ImageThemeTuning.autoSurfaceAlpha(
+      scrim,
+      showThrough: _tuning.autoShowThrough,
+    );
     return [
       for (final preset in [aquaMaidTheme, springCampusTheme]) ...[
         ImageThemeCard(controller: widget.controller, preset: preset),
@@ -596,26 +606,71 @@ class _PreferencesPageState extends State<PreferencesPage> {
               title: '界面材质不透明度',
               subtitle: '卡片、菜单、选中行统一使用这个透明度。',
               trailing: Text(
-                '${(_tuning.surfaceOpacity * 100).round()}%',
+                _tuning.autoSurfaceOpacity
+                    ? '自动 ${(autoSurface * 100).round()}%'
+                    : '${(_tuning.surfaceOpacity * 100).round()}%',
                 style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            _PrefRow(
+              title: '自动计算',
+              subtitle:
+                  '按遮罩强度反推，保持卡片下约 '
+                  '${(_tuning.autoShowThrough * 100).round()}% 透图。',
+              trailing: Switch.adaptive(
+                value: _tuning.autoSurfaceOpacity,
+                onChanged: (value) {
+                  _setTuning(_tuning.copyWith(autoSurfaceOpacity: value));
+                  _retune();
+                },
               ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: Slider(
-                value: _tuning.surfaceOpacity,
+                value: _tuning.autoSurfaceOpacity
+                    ? autoSurface
+                    : _tuning.surfaceOpacity,
                 min: 0.25,
                 max: 1,
                 divisions: 15,
-                onChanged: (value) =>
-                    _setTuning(_tuning.copyWith(surfaceOpacity: value)),
+                onChanged: (value) => _setTuning(
+                  _tuning.copyWith(
+                    autoSurfaceOpacity: false,
+                    surfaceOpacity: value,
+                  ),
+                ),
                 onChangeEnd: (_) => _retune(),
               ),
             ),
+            if (_tuning.autoSurfaceOpacity) ...[
+              _PrefRow(
+                title: '自动计算基准',
+                subtitle: '卡片下最多透出多少背景图。',
+                trailing: Text(
+                  '${(_tuning.autoShowThrough * 100).round()}%',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Slider(
+                  value: _tuning.autoShowThrough,
+                  min: 0.05,
+                  max: 0.30,
+                  divisions: 25,
+                  onChanged: (value) =>
+                      _setTuning(_tuning.copyWith(autoShowThrough: value)),
+                  onChangeEnd: (_) => _retune(),
+                ),
+              ),
+            ],
             _PrefRow(
               icon: Icons.restart_alt,
               title: '恢复默认',
-              subtitle: '对比度 4.5:1、亮暗分界 0.50、额外偏移 -15%、浅色下限 50%、材质 62%。',
+              subtitle:
+                  '对比度 4.5:1、亮暗分界 0.50、额外偏移 -15%、'
+                  '浅色下限 50%、材质自动 15% 透图。',
               trailing: OutlinedButton(
                 onPressed: _resetTuning,
                 child: const Text('恢复默认'),
