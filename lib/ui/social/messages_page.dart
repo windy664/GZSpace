@@ -2790,23 +2790,17 @@ class _Composer extends StatelessWidget {
               curve: Curves.easeOutCubic,
               width: width,
               padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                color: hasImageBackdrop(context)
-                    ? theme.colorScheme.surface.withValues(
-                        alpha: theme.brightness == Brightness.dark
-                            ? 0.22
-                            : 0.28,
-                      )
-                    : theme.colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: focus.hasFocus
-                      ? theme.colorScheme.outline.withValues(alpha: 0.32)
-                      : hasImageBackdrop(context)
-                      ? theme.colorScheme.outlineVariant.withValues(alpha: 0.55)
-                      : Colors.transparent,
-                ),
-              ),
+              decoration: hasImageBackdrop(context)
+                  ? null
+                  : BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: focus.hasFocus
+                            ? theme.colorScheme.outline.withValues(alpha: 0.32)
+                            : Colors.transparent,
+                      ),
+                    ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
