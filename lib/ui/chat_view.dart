@@ -603,7 +603,7 @@ class _FadeSlideInState extends State<_FadeSlideIn>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 160),
+    duration: const Duration(milliseconds: 220),
   )..forward();
 
   @override
@@ -622,11 +622,11 @@ class _FadeSlideInState extends State<_FadeSlideIn>
       opacity: curved,
       child: SlideTransition(
         position: Tween<Offset>(
-          begin: const Offset(0, 0.008),
+          begin: const Offset(0, 0.12),
           end: Offset.zero,
         ).animate(curved),
         child: ScaleTransition(
-          scale: Tween<double>(begin: 0.992, end: 1).animate(curved),
+          scale: Tween<double>(begin: 0.97, end: 1).animate(curved),
           child: widget.child,
         ),
       ),
@@ -1211,7 +1211,7 @@ class _SendButtonState extends State<_SendButton> {
         scale: _pressed ? 0.92 : 1,
         duration: const Duration(milliseconds: 110),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
+          duration: const Duration(milliseconds: 220),
           width: 32,
           height: 32,
           decoration: BoxDecoration(

@@ -1417,10 +1417,8 @@ class _ConversationPane extends StatelessWidget {
                       final selectedHere =
                           selected?.platform == conversation.platform &&
                           selected?.id == conversation.id;
-                      // TG：列表逐条从下方浮起，越靠下延迟越大（封顶）。
-                      return _StaggerIn(
+                      return _DialogAppear(
                         key: ValueKey('conv-$key'),
-                        index: index,
                         child: _ConversationRow(
                           conversation: conversation,
                           selected: selectedHere,
@@ -1441,40 +1439,26 @@ class _ConversationPane extends StatelessWidget {
   }
 }
 
-/// TG 会话列表入场：逐条从下方浮起并淡入，按位置错峰。
+/// TG 会话列表入场：新行只淡入，不动、不排队。
 ///
 /// 只播一次：行的 State 由 `conversationKey` 保住，轮询重建不会重播。
-class _StaggerIn extends StatefulWidget {
-  const _StaggerIn({super.key, required this.index, required this.child});
+class _DialogAppear extends StatefulWidget {
+  const _DialogAppear({super.key, required this.child});
 
-  final int index;
   final Widget child;
 
   @override
-  State<_StaggerIn> createState() => _StaggerInState();
+  State<_DialogAppear> createState() => _DialogAppearState();
 }
 
-class _StaggerInState extends State<_StaggerIn>
+class _DialogAppearState extends State<_DialogAppear>
     with SingleTickerProviderStateMixin {
-  static const _step = Duration(milliseconds: 32);
-  static const _duration = Duration(milliseconds: 220);
-
-  late final Duration _delay = _step * widget.index.clamp(0, 8);
-  late final int _totalMicros = (_delay + _duration).inMicroseconds;
-
+  // Telegram Android DialogsItemAnimator：add 只做 alpha 0→1，
+  // 180ms，DecelerateInterpolator（没有位移、没有错峰）。
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: _delay + _duration,
+    duration: const Duration(milliseconds: 180),
   )..forward();
-
-  late final Animation<double> _t = CurvedAnimation(
-    parent: _controller,
-    curve: Interval(
-      _delay.inMicroseconds / _totalMicros,
-      1,
-      curve: Curves.easeOutCubic,
-    ),
-  );
 
   @override
   void dispose() {
@@ -1485,31 +1469,20 @@ class _StaggerInState extends State<_StaggerIn>
   @override
   Widget build(BuildContext context) {
     return FadeTransition(
-      opacity: _t,
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(0, 0.12),
-          end: Offset.zero,
-        ).animate(_t),
-        child: widget.child,
-      ),
+      opacity: CurvedAnimation(parent: _controller, curve: Curves.decelerate),
+      child: widget.child,
     );
   }
 }
 
-/// WhatsApp 消息气泡入场：从尾巴那一角放大并淡入。
+/// 消息气泡入场：淡入 + 上移 12% + 0.97→1 缩放，220ms。
 ///
-/// 历史消息直接显示；只有新到的消息才播。
+/// 沿用 28505b2 demo 里那版手感（当时注释就是「TG 的冒出来」）；
+/// 历史消息直接显示，只有新到的消息才播。
 class _BubbleIn extends StatefulWidget {
-  const _BubbleIn({
-    super.key,
-    required this.animate,
-    required this.mine,
-    required this.child,
-  });
+  const _BubbleIn({super.key, required this.animate, required this.child});
 
   final bool animate;
-  final bool mine;
   final Widget child;
 
   @override
@@ -1520,7 +1493,7 @@ class _BubbleInState extends State<_BubbleIn>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 200),
+    duration: const Duration(milliseconds: 220),
     value: widget.animate ? 0 : 1,
   );
 
@@ -1541,14 +1514,13 @@ class _BubbleInState extends State<_BubbleIn>
     final t = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
     return FadeTransition(
       opacity: t,
-      child: ScaleTransition(
-        scale: Tween<double>(begin: 0.88, end: 1).animate(t),
-        alignment: widget.mine ? Alignment.bottomRight : Alignment.bottomLeft,
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0, 0.06),
-            end: Offset.zero,
-          ).animate(t),
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.12),
+          end: Offset.zero,
+        ).animate(t),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.97, end: 1).animate(t),
           child: widget.child,
         ),
       ),
@@ -2046,7 +2018,6 @@ class _ThreadPaneState extends State<_ThreadPane> {
                           return _BubbleIn(
                             key: ValueKey('bubble-${message.id}'),
                             animate: _entering.contains(message.id),
-                            mine: mine,
                             child: Column(
                               key: ValueKey(message.id),
                               crossAxisAlignment: CrossAxisAlignment.stretch,
