@@ -93,7 +93,9 @@ class MessagesCacheSnapshot {
   final String? currentKey;
 
   Map<String, dynamic> toJson() => {
-    'v': 1,
+    // v2：丢弃 v1 的 self_ids —— 旧版会按头像认「我」，而平台默认头像
+    // 是多人共用的公共图片，错认后会把别人的消息永久画成自己的。
+    'v': 2,
     'saved_at': DateTime.now().millisecondsSinceEpoch,
     'platforms': platforms.map((e) => e.toJson()).toList(),
     'conversations': conversations.map((e) => e.toJson()).toList(),
@@ -187,7 +189,11 @@ class MessagesCacheSnapshot {
     }
 
     Map<String, String> selfIds = {};
-    final selfRaw = json['self_ids'];
+    final version = (json['v'] as num?)?.toInt() ?? 1;
+    // v1 的 self_ids 可能来自旧版「按头像认自己」的错误推断：默认头像多人共用，
+    // 错认后对方的每条消息都会显示在自己这一侧。旧缓存不再信任，交给现在
+    // 的权威来源（智慧树 cookie nid / 发送响应）或唯一姓名重新推断。
+    final selfRaw = version >= 2 ? json['self_ids'] : null;
     if (selfRaw is Map) {
       for (final e in selfRaw.entries) {
         selfIds['${e.key}'] = '${e.value}';

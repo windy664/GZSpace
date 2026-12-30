@@ -14,6 +14,7 @@ import '../window_controls.dart';
 import '../backdrop.dart';
 import '../document_preview_page.dart';
 import '../../core/avatar_proxy.dart';
+import '../../core/emoji.dart';
 import '../../core/messages_disk_cache.dart';
 import '../../core/messages_models.dart';
 import '../../core/transport.dart';
@@ -79,6 +80,16 @@ class _MessagesPageState extends State<MessagesPage> {
   bool _narrowThread = false;
   Timer? _poll;
 
+  /// 上一次向网络拉平台列表时用的 transport。
+  ///
+  /// 页面可能比连接更早挂上：那次 `_loadPlatforms` 会因为 transport 为空直接
+  /// 返回，只剩磁盘缓存。等 transport 晚到时要补拉一次，否则后端新增的渠道
+  /// （例如刚接入的邮件）永远不会出现在缓存里的旧平台表中。
+  Object? _platformTransport;
+
+  /// 网络平台表是否已经生效；生效后磁盘缓存不能再覆盖它。
+  bool _networkPlatformsLoaded = false;
+
   /// 智慧树 cookie 里的真实姓名（本机「身份」可能被改成简称）。
   String? _zhihuishuRealName;
 
@@ -116,9 +127,10 @@ class _MessagesPageState extends State<MessagesPage> {
   void _onControllerChanged() {
     // 首页比连接更早挂上聊天页时，transport 晚到要补拉一次。
     if (!mounted) return;
-    if (widget.controller.transport == null) return;
-    if (_platforms.isNotEmpty && _conversations.isNotEmpty) return;
-    if (_loadingPlatforms || _loadingConversations) return;
+    final transport = widget.controller.transport;
+    if (transport == null) return;
+    if (identical(transport, _platformTransport)) return;
+    if (_loadingPlatforms) return;
     unawaited(_loadPlatforms());
   }
 
@@ -132,6 +144,8 @@ class _MessagesPageState extends State<MessagesPage> {
   Future<void> _hydrateFromDisk() async {
     final snap = await _disk.load();
     if (!mounted || snap == null) return;
+    // 读盘可能比联网慢：网络平台表已经生效时，旧缓存不能再盖回去。
+    if (_networkPlatformsLoaded) return;
     if (snap.conversations.isEmpty && snap.histories.isEmpty) return;
     _platforms = snap.platforms;
     _conversations = snap.conversations;
@@ -162,9 +176,10 @@ class _MessagesPageState extends State<MessagesPage> {
     _nextBeforeIdCache
       ..clear()
       ..addAll(snap.nextBeforeIds);
-    _selfIds
-      ..clear()
-      ..addAll(snap.selfIds);
+    // 磁盘里的 self_id 只是参考：已有权威来源（智慧树 cookie nid 等）时不覆盖。
+    for (final entry in snap.selfIds.entries) {
+      _selfIds.putIfAbsent(entry.key, () => entry.value);
+    }
     _sortConversations();
     MessageConversation? current;
     if (snap.currentKey != null) {
@@ -220,13 +235,26 @@ class _MessagesPageState extends State<MessagesPage> {
 
   Future<void> _loadZhihuishuRealName() async {
     final identity = await loadZhihuishuIdentity();
-    if (!mounted || identity == null || identity.name.trim().isEmpty) return;
-    _zhihuishuRealName = identity.name.trim();
+    if (!mounted || identity == null) return;
+    var changed = false;
+    if (identity.name.trim().isNotEmpty) {
+      _zhihuishuRealName = identity.name.trim();
+      changed = true;
+    }
+    // cookie 里的 nid 就是智慧树 IM 成员 id，是「我是谁」的权威来源。
+    // 头像靠不住：智慧树的默认头像是公共图片，很多成员共用同一张。
+    final nid = identity.nid?.trim() ?? '';
+    if (nid.isNotEmpty && _selfIds['zhihuishu'] != nid) {
+      _selfIds['zhihuishu'] = nid;
+      changed = true;
+    }
+    if (!changed) return;
     final platform = _current?.platform;
     if (platform != null && _members.isNotEmpty) {
       _inferSelf(_members, platformId: platform);
-      setState(() {});
     }
+    setState(() {});
+    _persistDisk();
   }
 
   @override
@@ -246,9 +274,14 @@ class _MessagesPageState extends State<MessagesPage> {
   }
 
   bool _isMine(MsgMessage message) {
-    if (message.senderId.isNotEmpty && message.senderId == _selfId) {
-      return true;
+    final selfId = _selfId;
+    // 已经知道「我」的平台 id 时只认 id：姓名会重名，头像更不可靠——
+    // 智慧树 / 学习通的默认头像是公共图片，多人共用同一张 URL，
+    // 按头像认人会把别人发的消息画成自己的。
+    if (selfId != null && selfId.isNotEmpty) {
+      return message.senderId.isNotEmpty && message.senderId == selfId;
     }
+    // 还不知道「我」的 id 时才用姓名兜底，且必须能在成员表里唯一确定。
     final profile = widget.controller.profile;
     final names = <String>{
       if (profile != null && profile.name.trim().isNotEmpty)
@@ -256,19 +289,15 @@ class _MessagesPageState extends State<MessagesPage> {
       if (_zhihuishuRealName != null && _zhihuishuRealName!.isNotEmpty)
         _zhihuishuRealName!,
     };
-    if (message.senderName.isNotEmpty && names.contains(message.senderName)) {
-      return true;
-    }
-    // 本机姓名可能和平台昵称不一致：用头像 URL / 成员表对齐。
-    final myAvatar = profile?.avatarUrl?.trim() ?? '';
-    for (final member in _members) {
-      if (member.id != message.senderId) continue;
-      if (myAvatar.isNotEmpty && (member.avatar?.trim() ?? '') == myAvatar) {
-        return true;
-      }
-      if (names.contains(member.name.trim())) return true;
-    }
-    return false;
+    final senderName = message.senderName.trim();
+    if (senderName.isEmpty || !names.contains(senderName)) return false;
+    // 同名的人不止一个（或成员表还没有）时，姓名不能证明「是我」。
+    final sameName = _members
+        .where((member) => member.name.trim() == senderName)
+        .toList();
+    if (sameName.isEmpty) return _members.isEmpty;
+    if (sameName.length > 1) return false;
+    return message.senderId.isEmpty || sameName.single.id == message.senderId;
   }
 
   Future<void> _loadPlatforms() async {
@@ -280,6 +309,7 @@ class _MessagesPageState extends State<MessagesPage> {
       });
       return;
     }
+    _platformTransport = transport;
     // 有磁盘缓存时不挡界面；后台静默刷新。
     if (!_hydratedFromDisk) {
       setState(() {
@@ -293,6 +323,7 @@ class _MessagesPageState extends State<MessagesPage> {
         for (final item in (raw as List?) ?? const [])
           if (item is Map<String, dynamic>) MessagePlatform.fromJson(item),
       ];
+      _networkPlatformsLoaded = true;
       if (!mounted) return;
       setState(() => _platforms = list);
       if (list.isNotEmpty) await _loadAllConversations();
@@ -516,23 +547,7 @@ class _MessagesPageState extends State<MessagesPage> {
 
   void _inferSelf(List<MessageMember> members, {required String platformId}) {
     if (_selfIds.containsKey(platformId)) return;
-    // 后端明确的「自己」优先（邮件私聊成员表固定带 role=self，
-    // 本机资料未必与发件人显示名一致）。
-    for (final member in members) {
-      if (member.role.toLowerCase() == 'self') {
-        if (member.id.isNotEmpty) _selfIds[platformId] = member.id;
-        return;
-      }
-    }
     final profile = widget.controller.profile;
-    final myAvatar = profile?.avatarUrl?.trim() ?? '';
-    final byAvatar = myAvatar.isEmpty
-        ? const <MessageMember>[]
-        : members.where((m) => (m.avatar?.trim() ?? '') == myAvatar).toList();
-    if (byAvatar.length == 1) {
-      _selfIds[platformId] = byAvatar.single.id;
-      return;
-    }
     final names = <String>{
       if (profile != null && profile.name.trim().isNotEmpty)
         profile.name.trim(),
@@ -540,6 +555,9 @@ class _MessagesPageState extends State<MessagesPage> {
         _zhihuishuRealName!,
     };
     if (names.isEmpty) return;
+    // 不用头像推断：智慧树 / 学习通的默认头像是公共图片，多成员共用，
+    // 按头像会把别人认成自己，进而把对方所有消息都画到右侧。
+    // 姓名必须唯一命中一个成员，才敢认定是「我」。
     final byName = members.where((m) => names.contains(m.name.trim())).toList();
     if (byName.length == 1) {
       _selfIds[platformId] = byName.single.id;
@@ -574,7 +592,7 @@ class _MessagesPageState extends State<MessagesPage> {
   void _rememberPreview(String key, List<MsgMessage> list) {
     if (list.isEmpty) return;
     final last = list.last;
-    _previews[key] = last.previewText;
+    _previews[key] = last.displayText;
     _previewAts[key] = last.at;
   }
 
@@ -755,7 +773,7 @@ class _MessagesPageState extends State<MessagesPage> {
   }
 
   Future<void> _send({String? replyQuote}) async {
-    var text = _input.text.trim();
+    var text = convertEmojiCodes(_input.text.trim());
     final transport = widget.controller.transport;
     final conversation = _current;
     final platform = _platformOf(conversation);
@@ -789,7 +807,7 @@ class _MessagesPageState extends State<MessagesPage> {
         if (sent.id.isNotEmpty) {
           final key = _key(conversation);
           _localStates[sent.id] = _MessageState.sent;
-          _previews[key] = sent.previewText;
+          _previews[key] = sent.displayText;
           _previewAts[key] = sent.at;
           final next = [..._messages, sent]
             ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
@@ -1093,19 +1111,6 @@ class _MessagesPageState extends State<MessagesPage> {
       body: LayoutBuilder(
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= 880;
-          final currentPlatform = _platformOf(_current);
-          final canFindPeople = currentPlatform == null
-              ? _platforms.any((p) => p.capabilities.peopleSearch)
-              : currentPlatform.capabilities.peopleSearch;
-          final findPeopleLabel = currentPlatform == null
-              ? '添加联系人'
-              : currentPlatform.capabilities.addMembers
-              ? '添加联系人'
-              : currentPlatform.id == 'mail'
-              ? '写新邮件'
-              : currentPlatform.capabilities.direct
-              ? '发起私聊'
-              : '添加联系人';
           final list = _ConversationPane(
             // 窄屏只显示列表（点进会话才全屏聊天），横向铺满。
             width: wide ? 300 : constraints.maxWidth,
@@ -1128,8 +1133,7 @@ class _MessagesPageState extends State<MessagesPage> {
               setState(() => _narrowThread = true);
             },
             onCreate: _createPlatform != null ? () => _manage('create') : null,
-            onFindPeople: canFindPeople ? _findPeople : null,
-            findPeopleLabel: findPeopleLabel,
+            onFindPeople: _findPeople,
             onRetry: _loadPlatforms,
           );
           final currentKey = _current == null ? '' : _key(_current!);
@@ -1280,7 +1284,6 @@ class _ConversationPane extends StatelessWidget {
     required this.onSelect,
     required this.onCreate,
     required this.onFindPeople,
-    required this.findPeopleLabel,
     required this.onRetry,
   });
 
@@ -1298,8 +1301,7 @@ class _ConversationPane extends StatelessWidget {
   final bool offline;
   final ValueChanged<MessageConversation> onSelect;
   final VoidCallback? onCreate;
-  final VoidCallback? onFindPeople;
-  final String findPeopleLabel;
+  final VoidCallback onFindPeople;
   final VoidCallback onRetry;
 
   Future<void> _openAddMenu(BuildContext context) async {
@@ -1314,12 +1316,11 @@ class _ConversationPane extends StatelessWidget {
           icon: Icons.group_add_outlined,
           onSelected: onCreate,
         ),
-      if (onFindPeople != null)
-        AppMenuEntry(
-          label: findPeopleLabel,
-          icon: Icons.person_add_alt,
-          onSelected: onFindPeople,
-        ),
+      AppMenuEntry(
+        label: '添加联系人',
+        icon: Icons.person_add_alt,
+        onSelected: onFindPeople,
+      ),
     ]);
   }
 
@@ -2130,6 +2131,16 @@ class _ThreadPaneState extends State<_ThreadPane> {
   }
 }
 
+/// 只有看起来像 Markdown 的正文才走富文本；普通聊天仍用 Text。
+///
+/// 这样邮件里 `**主题**`、列表、表格能正常排版，又不会把聊天里随手打的
+/// `*` / `#` 误当格式，也保住短气泡按文字收缩的布局。
+bool _looksLikeMarkdown(String text) => RegExp(
+  r'(\*\*[^*\n]+\*\*|```|^\s*#{1,6}\s|^\s*[-*+]\s|^\s*\d+\.\s'
+  r'|\[[^\]]+\]\([^)]+\)|^\s*>\s|^\s*\|.*\|)',
+  multiLine: true,
+).hasMatch(text);
+
 class _Bubble extends StatelessWidget {
   const _Bubble({
     required this.message,
@@ -2235,15 +2246,27 @@ class _Bubble extends StatelessWidget {
                     // 关掉系统划选菜单，右键走上面的 Listener → 应用菜单。
                     contextMenuBuilder: (context, state) =>
                         const SizedBox.shrink(),
-                    child: Text(
-                      message.displayText,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: mine
-                            ? theme.colorScheme.onPrimaryContainer
-                            : theme.colorScheme.onSurface,
-                        height: 1.45,
-                      ),
-                    ),
+                    child: _looksLikeMarkdown(message.displayText)
+                        ? GptMarkdown(
+                            message.displayText,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: mine
+                                  ? theme.colorScheme.onPrimaryContainer
+                                  : theme.colorScheme.onSurface,
+                              height: 1.45,
+                            ),
+                            followLinkColor: true,
+                            isStreaming: false,
+                          )
+                        : Text(
+                            message.displayText,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: mine
+                                  ? theme.colorScheme.onPrimaryContainer
+                                  : theme.colorScheme.onSurface,
+                              height: 1.45,
+                            ),
+                          ),
                   ),
                 SizedBox(height: isMedia ? 4 : 2),
                 Row(

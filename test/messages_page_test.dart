@@ -430,6 +430,19 @@ void main() {
     expect(find.text('你好'), findsOneWidget);
   });
 
+  testWidgets('发送时把 [握手] 这类表情短码转成 emoji', (tester) async {
+    final transport = await _pump(tester);
+    await tester.tap(find.text('测试群').first);
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.enterText(find.byType(TextField).last, '晚点～[握手][握手]');
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(transport.sent, ['晚点～🤝🤝']);
+    expect(find.text('晚点～🤝🤝'), findsOneWidget);
+  });
+
   testWidgets('找人：300ms debounce，按能力位决定能否拉群', (tester) async {
     final transport = await _pump(tester);
     await tester.pump(const Duration(milliseconds: 800));

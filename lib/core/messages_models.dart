@@ -3,6 +3,8 @@
 /// 与后端 `docs/frontend-messages-api.md` 对齐；id 一律当不透明字符串。
 library;
 
+import 'emoji.dart';
+
 class MessageCapabilities {
   const MessageCapabilities({
     this.members = false,
@@ -15,7 +17,6 @@ class MessageCapabilities {
     this.addMembers = false,
     this.removeMembers = false,
     this.direct = false,
-    this.peopleSearch = false,
   });
 
   final bool members;
@@ -29,9 +30,6 @@ class MessageCapabilities {
   final bool removeMembers;
   final bool direct;
 
-  /// 是否能按 id / 姓名搜索联系人（邮件平台支持）。
-  final bool peopleSearch;
-
   factory MessageCapabilities.fromJson(Map<String, dynamic> json) =>
       MessageCapabilities(
         members: json['members'] == true,
@@ -44,7 +42,6 @@ class MessageCapabilities {
         addMembers: json['add_members'] == true,
         removeMembers: json['remove_members'] == true,
         direct: json['direct'] == true,
-        peopleSearch: json['people_search'] == true,
       );
 
   Map<String, dynamic> toJson() => {
@@ -58,7 +55,6 @@ class MessageCapabilities {
     'add_members': addMembers,
     'remove_members': removeMembers,
     'direct': direct,
-    'people_search': peopleSearch,
   };
 }
 
@@ -346,27 +342,24 @@ class MsgMessage {
   }
 
   String get displayText {
-    if (isNotice) return noticeText;
-    return switch (kind) {
-      'text' => text.isEmpty ? '[非文本消息]' : text,
-      'image' => text.isEmpty ? '[图片]' : '[图片] $text',
-      'file' => text.isEmpty ? '[文件]' : '[文件] $text',
-      'audio' => text.isEmpty ? '[语音]' : '[语音] $text',
-      'video' => text.isEmpty ? '[视频]' : '[视频] $text',
-      'system' => text.isEmpty ? '系统消息' : text,
-      'recalled' =>
-        senderName.trim().isEmpty ? '一条消息被撤回' : '$senderName 撤回了一条消息',
-      _ => text.isEmpty ? '[非文本消息]' : text,
-    };
+    final raw = isNotice
+        ? noticeText
+        : switch (kind) {
+            'text' => text.isEmpty ? '[非文本消息]' : text,
+            'image' => text.isEmpty ? '[图片]' : '[图片] $text',
+            'file' => text.isEmpty ? '[文件]' : '[文件] $text',
+            'audio' => text.isEmpty ? '[语音]' : '[语音] $text',
+            'video' => text.isEmpty ? '[视频]' : '[视频] $text',
+            'system' => text.isEmpty ? '系统消息' : text,
+            'recalled' =>
+              senderName.trim().isEmpty
+                  ? '一条消息被撤回'
+                  : '$senderName 撤回了一条消息',
+            _ => text.isEmpty ? '[非文本消息]' : text,
+          };
+    // `[握手]` 这类表情短码统一换成 emoji；未知方括号内容保持原样。
+    return convertEmojiCodes(raw);
   }
-
-  /// 邮件正文是 Markdown（`**主题**` + 正文），气泡按富文本渲染；
-  /// 聊天平台仍用纯文本，避免把用户输入的 `*` 当作格式。
-  bool get isMarkdown => platform == 'mail' && kind == 'text';
-
-  /// 会话列表预览：邮件取首个可读行（通常是主题）并去掉 Markdown 标记。
-  String get previewText =>
-      isMarkdown ? _markdownFirstLine(displayText) : displayText;
 
   factory MsgMessage.fromJson(Map<String, dynamic> json) => MsgMessage(
     platform: '${json['platform'] ?? ''}',
@@ -399,28 +392,6 @@ class MsgMessage {
         'mime': media!.mime,
       },
   };
-}
-
-/// 邮件 Markdown 的首个可读行：给会话列表当预览，不渲染格式标记。
-String _markdownFirstLine(String text) {
-  for (final raw in text.split('\n')) {
-    var line = raw.trim();
-    if (line.isEmpty) continue;
-    line = line.replaceAllMapped(
-      RegExp(r'!?\[([^\]]*)\]\([^)]*\)'),
-      (match) => match[1] ?? '',
-    );
-    line = line.replaceAll(RegExp(r'<[^>]*>'), '');
-    line = line.replaceAllMapped(
-      RegExp(r'\\([\\`*_{}\[\]()#+\-.!>])'),
-      (match) => match[1] ?? '',
-    );
-    line = line.replaceAll(RegExp(r'^[\s>#*+\-`~_]+'), '');
-    line = line.replaceAll(RegExp(r'[*_~`]+'), '');
-    line = line.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (line.isNotEmpty) return line;
-  }
-  return '';
 }
 
 /// TG 式历史分页：`GET .../history` 的响应对象。
