@@ -600,7 +600,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
             _PrefRow(
               icon: Icons.restart_alt,
               title: '恢复默认',
-              subtitle: '对比度 4.5:1、亮暗分界 0.50、无额外偏移、浅色下限 50%。',
+              subtitle: '对比度 4.5:1、亮暗分界 0.50、额外偏移 -15%、浅色下限 50%。',
               trailing: OutlinedButton(
                 onPressed: _resetTuning,
                 child: const Text('恢复默认'),

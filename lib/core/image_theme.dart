@@ -80,7 +80,7 @@ class ImageThemeTuning {
   const ImageThemeTuning({
     this.contrastTarget = 4.5,
     this.brightnessThreshold = 0.5,
-    this.extraOverlay = 0,
+    this.extraOverlay = -0.15,
     this.lightFloor = 0.5,
   });
 
@@ -120,7 +120,7 @@ class ImageThemeTuning {
         contrastTarget: (json['contrast_target'] as num?)?.toDouble() ?? 4.5,
         brightnessThreshold:
             (json['brightness_threshold'] as num?)?.toDouble() ?? 0.5,
-        extraOverlay: (json['extra_overlay'] as num?)?.toDouble() ?? 0,
+        extraOverlay: (json['extra_overlay'] as num?)?.toDouble() ?? -0.15,
         lightFloor: (json['light_floor'] as num?)?.toDouble() ?? 0.5,
       );
 }
