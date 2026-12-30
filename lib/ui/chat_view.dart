@@ -1041,6 +1041,20 @@ class _ComposerState extends State<_Composer> {
     final width = expanded
         ? (available < 672 ? available : 672.0)
         : (available < 430 ? available : 430.0);
+    final hasBackdrop = hasImageBackdrop(context);
+    final dark = theme.brightness == Brightness.dark;
+    final inputFill = hasBackdrop
+        ? (dark
+              ? Colors.white.withValues(alpha: 0.12)
+              : Colors.black.withValues(alpha: 0.08))
+        : theme.colorScheme.surfaceContainerLow;
+    final inputBorder = _focused
+        ? theme.colorScheme.outline.withValues(alpha: 0.32)
+        : hasBackdrop
+        ? (dark
+              ? Colors.white.withValues(alpha: 0.22)
+              : Colors.black.withValues(alpha: 0.14))
+        : Colors.transparent;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -1057,17 +1071,9 @@ class _ComposerState extends State<_Composer> {
           width: width,
           padding: const EdgeInsets.all(7),
           decoration: BoxDecoration(
-            color: hasImageBackdrop(context)
-                ? Colors.transparent
-                : theme.colorScheme.surfaceContainerLow,
+            color: inputFill,
             borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: _focused
-                  ? theme.colorScheme.outline.withValues(alpha: 0.32)
-                  : hasImageBackdrop(context)
-                  ? theme.colorScheme.outlineVariant.withValues(alpha: 0.55)
-                  : Colors.transparent,
-            ),
+            border: Border.all(color: inputBorder),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
