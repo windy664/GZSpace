@@ -70,7 +70,7 @@ Future<void> showAppMenu(
     barrierDismissible: true,
     barrierLabel: '关闭菜单',
     barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 140),
+    transitionDuration: const Duration(milliseconds: 100),
     pageBuilder: (context, animation, secondary) {
       return Stack(
         children: [
@@ -97,7 +97,7 @@ Future<void> showAppMenu(
       return FadeTransition(
         opacity: curved,
         child: ScaleTransition(
-          scale: Tween<double>(begin: 0.96, end: 1).animate(curved),
+          scale: Tween<double>(begin: 0.98, end: 1).animate(curved),
           alignment: openUp ? Alignment.bottomLeft : Alignment.topLeft,
           child: child,
         ),

@@ -28,8 +28,8 @@ class _HomePageState extends State<HomePage>
   int _index = 0;
   late final AnimationController _pageAnim = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 160),
-    reverseDuration: const Duration(milliseconds: 100),
+    duration: const Duration(milliseconds: 110),
+    reverseDuration: const Duration(milliseconds: 70),
     value: 1,
   );
   late final Animation<double> _pageOpacity = CurvedAnimation(
@@ -37,10 +37,6 @@ class _HomePageState extends State<HomePage>
     curve: Curves.easeOutCubic,
     reverseCurve: Curves.easeInCubic,
   );
-  late final Animation<Offset> _pageSlide = Tween<Offset>(
-    begin: const Offset(0.012, 0),
-    end: Offset.zero,
-  ).animate(_pageOpacity);
   StreamSubscription<Uri>? _links;
   final _appLinks = AppLinks();
 
@@ -87,10 +83,7 @@ class _HomePageState extends State<HomePage>
   Widget _pageStack(List<Widget> pages) {
     return FadeTransition(
       opacity: _pageOpacity,
-      child: SlideTransition(
-        position: _pageSlide,
-        child: IndexedStack(index: _index, children: pages),
-      ),
+      child: IndexedStack(index: _index, children: pages),
     );
   }
 
