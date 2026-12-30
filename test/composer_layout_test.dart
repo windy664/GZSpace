@@ -64,8 +64,8 @@ void main() {
     expect(find.text('权限'), findsOneWidget);
     expect(find.text('intern/Sage-S2.1-Flash'), findsOneWidget);
     expect(find.text('默认模型'), findsNothing);
-    expect(find.byIcon(Icons.add), findsOneWidget);
-    expect(find.byIcon(Icons.arrow_upward), findsOneWidget);
+    expect(find.byIcon(Icons.attach_file), findsOneWidget);
+    expect(find.byIcon(Icons.send_rounded), findsOneWidget);
   });
 
   testWidgets('空输入框更窄，点进去后拉宽', (tester) async {

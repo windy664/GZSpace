@@ -1072,7 +1072,11 @@ class _ComposerState extends State<_Composer> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              _RoundGhost(icon: Icons.add, tooltip: '附件（待接入）', onTap: () {}),
+              _RoundGhost(
+                icon: Icons.attach_file,
+                tooltip: '附件（待接入）',
+                onTap: () {},
+              ),
               const SizedBox(width: 4),
               Expanded(
                 child: Focus(
@@ -1211,7 +1215,7 @@ class _SendButtonState extends State<_SendButton> {
             shape: BoxShape.circle,
           ),
           child: Icon(
-            Icons.arrow_upward,
+            Icons.send_rounded,
             size: 17,
             color: enabled
                 ? theme.colorScheme.surface
