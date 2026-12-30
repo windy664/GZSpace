@@ -283,6 +283,33 @@ void main() {
     expect(find.text('智慧树群'), findsWidgets);
   });
 
+  testWidgets('切换会话时消息重新入场（淡入 + 上移 + 缩放）', (tester) async {
+    await _pump(tester);
+    // 宽屏默认选中第一个会话，切到智慧树群触发新 ThreadPane。
+    await tester.tap(find.text('智慧树群').first);
+    await tester.pump();
+    final fade = tester
+        .widgetList<FadeTransition>(
+          find.ancestor(
+            of: find.text('智慧树旧消息'),
+            matching: find.byType(FadeTransition),
+          ),
+        )
+        .first;
+    // 首帧还没开始播：透明度必须 < 1，否则就是没动画。
+    expect(fade.opacity.value, lessThan(1));
+    await tester.pump(const Duration(milliseconds: 300));
+    final settled = tester
+        .widgetList<FadeTransition>(
+          find.ancestor(
+            of: find.text('智慧树旧消息'),
+            matching: find.byType(FadeTransition),
+          ),
+        )
+        .first;
+    expect(settled.opacity.value, 1);
+  });
+
   testWidgets('窄屏会话列表铺满宽度，点进会话后可返回', (tester) async {
     await _pump(tester, size: const Size(720, 780));
     expect(tester.getSize(find.byType(MessagesPage)).width, 720);

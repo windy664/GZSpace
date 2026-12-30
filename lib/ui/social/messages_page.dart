@@ -1724,6 +1724,14 @@ class _ThreadPaneState extends State<_ThreadPane> {
     super.initState();
     _lastCount = widget.messages.length;
     _seen.addAll(widget.messages.map((m) => m.id));
+    // 切换会话时最后这一屏消息重新入场（28505b2/fd209a2 的手感）；
+    // 更早的历史不播，滚动回看也不会闪。
+    for (final message in widget.messages.reversed.take(20)) {
+      _entering.add(message.id);
+    }
+    if (_entering.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _entering.clear());
+    }
     widget.scroll.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToBottom());
   }
