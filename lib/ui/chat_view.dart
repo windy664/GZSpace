@@ -1058,9 +1058,7 @@ class _ComposerState extends State<_Composer> {
           padding: const EdgeInsets.all(7),
           decoration: BoxDecoration(
             color: hasImageBackdrop(context)
-                ? theme.colorScheme.surface.withValues(
-                    alpha: theme.brightness == Brightness.dark ? 0.22 : 0.28,
-                  )
+                ? Colors.transparent
                 : theme.colorScheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(22),
             border: Border.all(
