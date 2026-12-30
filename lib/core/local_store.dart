@@ -103,7 +103,10 @@ class LocalStore {
   Future<void> _write(String name, String data) async {
     try {
       final file = File('${(await _dir()).path}/$name');
-      await file.writeAsString(data, flush: true);
+      // 先写临时文件再 rename，避免并发写把 JSON 截成半截。
+      final temp = File('${file.path}.tmp');
+      await temp.writeAsString(data, flush: true);
+      await temp.rename(file.path);
     } catch (_) {
       // 本地存储失败不该影响主流程；界面上的数据仍然可用。
     }
