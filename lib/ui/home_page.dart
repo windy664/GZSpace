@@ -26,17 +26,20 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin {
   int _index = 0;
-  late final AnimationController _pageAnim = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 110),
-    reverseDuration: const Duration(milliseconds: 70),
-    value: 1,
-  );
-  late final Animation<double> _pageOpacity = CurvedAnimation(
-    parent: _pageAnim,
-    curve: Curves.easeOutCubic,
-    reverseCurve: Curves.easeInCubic,
-  );
+  int _previous = 0;
+
+  /// X / iOS 式推入：新页从导航方向整屏滑入，旧页反向退 32% 做视差。
+  late final AnimationController _pageAnim =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 320),
+        value: 1,
+      )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          // 动画结束把旧页移出画面，省一次全页绘制。
+          setState(() => _previous = _index);
+        }
+      });
   StreamSubscription<Uri>? _links;
   final _appLinks = AppLinks();
 
@@ -70,20 +73,69 @@ class _HomePageState extends State<HomePage>
     super.dispose();
   }
 
-  /// 页面切换：先淡出当前页，再换 IndexedStack 的 index，最后淡入。
-  /// IndexedStack 保留所有页面 State，不会因为动画丢滚动位置。
-  Future<void> _selectPage(int next) async {
+  /// 页面切换：旧页退到旁边做视差，新页从导航方向滑进来。
+  /// 五个页面始终挂在树上（只在离屏时 Offstage），切走不丢滚动位置和 State。
+  void _selectPage(int next) {
+    if (next == _index && !_pageAnim.isAnimating) return;
+    if (_pageAnim.isAnimating) {
+      // 连点：先把上一次落位，再从当前页起步，避免两页叠在一起。
+      _pageAnim.value = 1;
+      _previous = _index;
+    }
     if (next == _index) return;
-    await _pageAnim.reverse();
-    if (!mounted) return;
-    setState(() => _index = next);
-    await _pageAnim.forward();
+    setState(() {
+      _previous = _index;
+      _index = next;
+    });
+    _pageAnim.forward(from: 0);
   }
 
   Widget _pageStack(List<Widget> pages) {
-    return FadeTransition(
-      opacity: _pageOpacity,
-      child: IndexedStack(index: _index, children: pages),
+    return AnimatedBuilder(
+      animation: _pageAnim,
+      builder: (context, _) {
+        final t = _pageAnim.isAnimating
+            ? Curves.easeOutCubic.transform(_pageAnim.value)
+            : 1.0;
+        final dir = _index >= _previous ? 1.0 : -1.0;
+        final transitioning = _previous != _index && t < 1;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            for (var i = 0; i < pages.length; i++)
+              _pageSlot(
+                pages[i],
+                visible: i == _index || (i == _previous && transitioning),
+                current: i == _index,
+                // 进入中的页从 ±1.0 屏宽滑到 0；退出的页反向退 32%。
+                offset: i == _index
+                    ? Offset(dir * (1 - t), 0)
+                    : i == _previous
+                    ? Offset(-dir * 0.32 * t, 0)
+                    : Offset.zero,
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// 每个页面都套同一层壳，只改参数：换壳类型会让页面 State 重建。
+  Widget _pageSlot(
+    Widget page, {
+    required bool visible,
+    required bool current,
+    required Offset offset,
+  }) {
+    return Offstage(
+      offstage: !visible,
+      child: TickerMode(
+        enabled: visible,
+        child: IgnorePointer(
+          ignoring: !current,
+          child: FractionalTranslation(translation: offset, child: page),
+        ),
+      ),
     );
   }
 

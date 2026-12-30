@@ -1417,20 +1417,140 @@ class _ConversationPane extends StatelessWidget {
                       final selectedHere =
                           selected?.platform == conversation.platform &&
                           selected?.id == conversation.id;
-                      return _ConversationRow(
-                        conversation: conversation,
-                        selected: selectedHere,
-                        // 选中会话不展示 last 预览，避免与气泡正文重复（测试按 findsOneWidget）。
-                        preview: selectedHere ? '' : (previews[key] ?? ''),
-                        previewAt: selectedHere ? null : previewAts[key],
-                        baseUrl: baseUrl,
-                        token: token,
-                        onTap: () => onSelect(conversation),
+                      // TG：列表逐条从下方浮起，越靠下延迟越大（封顶）。
+                      return _StaggerIn(
+                        key: ValueKey('conv-$key'),
+                        index: index,
+                        child: _ConversationRow(
+                          conversation: conversation,
+                          selected: selectedHere,
+                          // 选中会话不展示 last 预览，避免与气泡正文重复（测试按 findsOneWidget）。
+                          preview: selectedHere ? '' : (previews[key] ?? ''),
+                          previewAt: selectedHere ? null : previewAts[key],
+                          baseUrl: baseUrl,
+                          token: token,
+                          onTap: () => onSelect(conversation),
+                        ),
                       );
                     },
                   ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// TG 会话列表入场：逐条从下方浮起并淡入，按位置错峰。
+///
+/// 只播一次：行的 State 由 `conversationKey` 保住，轮询重建不会重播。
+class _StaggerIn extends StatefulWidget {
+  const _StaggerIn({super.key, required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  State<_StaggerIn> createState() => _StaggerInState();
+}
+
+class _StaggerInState extends State<_StaggerIn>
+    with SingleTickerProviderStateMixin {
+  static const _step = Duration(milliseconds: 32);
+  static const _duration = Duration(milliseconds: 220);
+
+  late final Duration _delay = _step * widget.index.clamp(0, 8);
+  late final int _totalMicros = (_delay + _duration).inMicroseconds;
+
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: _delay + _duration,
+  )..forward();
+
+  late final Animation<double> _t = CurvedAnimation(
+    parent: _controller,
+    curve: Interval(
+      _delay.inMicroseconds / _totalMicros,
+      1,
+      curve: Curves.easeOutCubic,
+    ),
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _t,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.12),
+          end: Offset.zero,
+        ).animate(_t),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// WhatsApp 消息气泡入场：从尾巴那一角放大并淡入。
+///
+/// 历史消息直接显示；只有新到的消息才播。
+class _BubbleIn extends StatefulWidget {
+  const _BubbleIn({
+    super.key,
+    required this.animate,
+    required this.mine,
+    required this.child,
+  });
+
+  final bool animate;
+  final bool mine;
+  final Widget child;
+
+  @override
+  State<_BubbleIn> createState() => _BubbleInState();
+}
+
+class _BubbleInState extends State<_BubbleIn>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+    value: widget.animate ? 0 : 1,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.animate) _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+    return FadeTransition(
+      opacity: t,
+      child: ScaleTransition(
+        scale: Tween<double>(begin: 0.88, end: 1).animate(t),
+        alignment: widget.mine ? Alignment.bottomRight : Alignment.bottomLeft,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.06),
+            end: Offset.zero,
+          ).animate(t),
+          child: widget.child,
+        ),
       ),
     );
   }
@@ -1621,10 +1741,17 @@ class _ThreadPaneState extends State<_ThreadPane> {
   MsgMessage? _reply;
   int _lastCount = 0;
 
+  /// 已经出现过的消息：历史消息直接显示，只有新到的才做入场动画。
+  final Set<String> _seen = {};
+
+  /// 本帧需要播放入场动画的消息 id。
+  final Set<String> _entering = {};
+
   @override
   void initState() {
     super.initState();
     _lastCount = widget.messages.length;
+    _seen.addAll(widget.messages.map((m) => m.id));
     widget.scroll.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToBottom());
   }
@@ -1642,6 +1769,13 @@ class _ThreadPaneState extends State<_ThreadPane> {
       if (_atBottom) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _animateToBottom());
       }
+    }
+    // 只把这一批新到的标成入场；滚出屏幕再滚回来不重播。
+    for (final message in widget.messages) {
+      if (_seen.add(message.id)) _entering.add(message.id);
+    }
+    if (_entering.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _entering.clear());
     }
   }
 
@@ -1909,33 +2043,38 @@ class _ThreadPaneState extends State<_ThreadPane> {
                           // TG：连续同发送者只在第一条旁、贴气泡左上角显示头像。
                           final showAvatar =
                               !mine && conversation.isGroup && !sameSender;
-                          return Column(
-                            key: ValueKey(message.id),
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (showDate) _DateSeparator(at: message.at),
-                              _Bubble(
-                                message: message,
-                                mine: mine,
-                                sender: name,
-                                avatarUrl: avatars[message.senderId],
-                                showAvatar: showAvatar,
-                                reserveAvatarSlot:
-                                    !mine && conversation.isGroup,
-                                showSender:
-                                    !mine &&
-                                    conversation.isGroup &&
-                                    !sameSender,
-                                showTail: showTail,
-                                baseUrl: widget.baseUrl,
-                                token: widget.token,
-                                state: widget.stateOf(message),
-                                canRecall: caps.recall && mine,
-                                onAction: (action) =>
-                                    _bubbleAction(message, action),
-                                onRecall: () => widget.onRecall(message),
-                              ),
-                            ],
+                          return _BubbleIn(
+                            key: ValueKey('bubble-${message.id}'),
+                            animate: _entering.contains(message.id),
+                            mine: mine,
+                            child: Column(
+                              key: ValueKey(message.id),
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (showDate) _DateSeparator(at: message.at),
+                                _Bubble(
+                                  message: message,
+                                  mine: mine,
+                                  sender: name,
+                                  avatarUrl: avatars[message.senderId],
+                                  showAvatar: showAvatar,
+                                  reserveAvatarSlot:
+                                      !mine && conversation.isGroup,
+                                  showSender:
+                                      !mine &&
+                                      conversation.isGroup &&
+                                      !sameSender,
+                                  showTail: showTail,
+                                  baseUrl: widget.baseUrl,
+                                  token: widget.token,
+                                  state: widget.stateOf(message),
+                                  canRecall: caps.recall && mine,
+                                  onAction: (action) =>
+                                      _bubbleAction(message, action),
+                                  onRecall: () => widget.onRecall(message),
+                                ),
+                              ],
+                            ),
                           );
                         },
                       ),
