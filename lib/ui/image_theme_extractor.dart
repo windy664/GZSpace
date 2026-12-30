@@ -49,7 +49,10 @@ class ImageThemeExtractor {
       filters: const [],
       timeout: Duration.zero,
     );
-    final luma = await _luminanceStats(data.buffer.asUint8List());
+    final luma = await _luminanceStats(
+      data.buffer.asUint8List(),
+      targetWidth: tuning.statsWidth,
+    );
     final theme = _fromPalette(palette, luma, tuning);
     _cache[key] = theme;
     return theme;
@@ -72,15 +75,16 @@ class ImageThemeExtractor {
       filters: const [],
       timeout: Duration.zero,
     );
-    final luma = await _luminanceStats(bytes);
+    final luma = await _luminanceStats(bytes, targetWidth: tuning.statsWidth);
     final theme = _fromPalette(palette, luma, tuning);
     _cache[key] = theme;
     return theme;
   }
 
   static Future<({double p05, double p95, double mean})> _luminanceStats(
-    Uint8List data,
-  ) async {
+    Uint8List data, {
+    int targetWidth = 160,
+  }) async {
     final codec = await ui.instantiateImageCodec(data, targetWidth: 160);
     final frame = await codec.getNextFrame();
     final image = frame.image;
@@ -136,24 +140,47 @@ class ImageThemeExtractor {
       whiteScrim: true,
       textLuminance: relativeLuminance(const Color(0xFF1C1B1F)),
       target: tuning.contrastTarget,
-    ).clamp(tuning.lightFloor, 0.85);
+      iterations: tuning.binaryIterations,
+    ).clamp(tuning.lightFloor, tuning.lightMaxOverlay);
     final darkOverlay = _minimumScrim(
       imageLuminance: luma.p95,
       whiteScrim: false,
       textLuminance: relativeLuminance(const Color(0xFFE6E1E5)),
       target: tuning.contrastTarget,
-    ).clamp(0.30, 0.90);
+      iterations: tuning.binaryIterations,
+    ).clamp(tuning.darkMinOverlay, tuning.darkMaxOverlay);
 
     return ExtractedImageTheme(
-      primary: _tone(primary, tone: 48, minChroma: 24, maxChroma: 64),
-      secondary: _tone(secondary, tone: 55, minChroma: 16, maxChroma: 44),
-      tertiary: _tone(tertiary, tone: 58, minChroma: 20, maxChroma: 52),
+      primary: _tone(
+        primary,
+        tone: tuning.primaryTone,
+        minChroma: tuning.primaryMinChroma,
+        maxChroma: tuning.primaryMaxChroma,
+      ),
+      secondary: _tone(
+        secondary,
+        tone: tuning.secondaryTone,
+        minChroma: tuning.secondaryMinChroma,
+        maxChroma: tuning.secondaryMaxChroma,
+      ),
+      tertiary: _tone(
+        tertiary,
+        tone: tuning.tertiaryTone,
+        minChroma: tuning.tertiaryMinChroma,
+        maxChroma: tuning.tertiaryMaxChroma,
+      ),
       // 反衬：亮图用黑雾 + 浅色字，暗图用白雾 + 深色字。
       brightness: luma.mean >= tuning.brightnessThreshold
           ? Brightness.dark
           : Brightness.light,
-      lightOverlay: (lightOverlay + tuning.extraOverlay).clamp(0.05, 0.95),
-      darkOverlay: (darkOverlay + tuning.extraOverlay).clamp(0.05, 0.95),
+      lightOverlay: (lightOverlay + tuning.extraOverlay).clamp(
+        tuning.overlayMin,
+        tuning.overlayMax,
+      ),
+      darkOverlay: (darkOverlay + tuning.extraOverlay).clamp(
+        tuning.overlayMin,
+        tuning.overlayMax,
+      ),
       blur: 4,
     );
   }
@@ -187,10 +214,11 @@ class ImageThemeExtractor {
     required bool whiteScrim,
     required double textLuminance,
     required double target,
+    int iterations = 24,
   }) {
     var low = 0.0;
     var high = 1.0;
-    for (var i = 0; i < 24; i++) {
+    for (var i = 0; i < iterations; i++) {
       final mid = (low + high) / 2;
       final background = whiteScrim
           ? mid + (1 - mid) * imageLuminance

@@ -85,6 +85,29 @@ class ImageThemeTuning {
     this.surfaceOpacity = 0.62,
     this.autoSurfaceOpacity = true,
     this.autoShowThrough = 0.15,
+    this.primaryTone = 48,
+    this.primaryMinChroma = 24,
+    this.primaryMaxChroma = 64,
+    this.secondaryTone = 55,
+    this.secondaryMinChroma = 16,
+    this.secondaryMaxChroma = 44,
+    this.tertiaryTone = 58,
+    this.tertiaryMinChroma = 20,
+    this.tertiaryMaxChroma = 52,
+    this.lightMaxOverlay = 0.85,
+    this.darkMinOverlay = 0.30,
+    this.darkMaxOverlay = 0.90,
+    this.overlayMin = 0.05,
+    this.overlayMax = 0.95,
+    this.lightTextColor = 0xFF1C1B1F,
+    this.darkTextColor = 0xFFE6E1E5,
+    this.darkTint = 0.10,
+    this.lightTint = 0.06,
+    this.statsWidth = 160,
+    this.cacheWidth = 1280,
+    this.binaryIterations = 24,
+    this.surfaceMin = 0.25,
+    this.surfaceMax = 0.95,
   });
 
   /// WCAG 目标：3.0 / 4.5 / 7.0。
@@ -108,13 +131,23 @@ class ImageThemeTuning {
   /// 自动计算的基准：卡片下最多透出多少图片。
   final double autoShowThrough;
 
+  final double primaryTone, primaryMinChroma, primaryMaxChroma;
+  final double secondaryTone, secondaryMinChroma, secondaryMaxChroma;
+  final double tertiaryTone, tertiaryMinChroma, tertiaryMaxChroma;
+  final double lightMaxOverlay, darkMinOverlay, darkMaxOverlay;
+  final double overlayMin, overlayMax;
+  final int lightTextColor, darkTextColor;
+  final double darkTint, lightTint;
+  final int statsWidth, cacheWidth, binaryIterations;
+  final double surfaceMin, surfaceMax;
+
   static double autoSurfaceAlpha(
     double scrimAlpha, {
     double showThrough = 0.15,
   }) {
     final scrim = scrimAlpha.clamp(0.0, 0.9);
     final target = showThrough.clamp(0.02, 0.4);
-    return (1 - target / (1 - scrim)).clamp(0.25, 0.95);
+    return (1 - target / (1 - scrim)).clamp(0.0, 1.0);
   }
 
   ImageThemeTuning copyWith({
@@ -125,6 +158,29 @@ class ImageThemeTuning {
     double? surfaceOpacity,
     bool? autoSurfaceOpacity,
     double? autoShowThrough,
+    double? primaryTone,
+    double? primaryMinChroma,
+    double? primaryMaxChroma,
+    double? secondaryTone,
+    double? secondaryMinChroma,
+    double? secondaryMaxChroma,
+    double? tertiaryTone,
+    double? tertiaryMinChroma,
+    double? tertiaryMaxChroma,
+    double? lightMaxOverlay,
+    double? darkMinOverlay,
+    double? darkMaxOverlay,
+    double? overlayMin,
+    double? overlayMax,
+    int? lightTextColor,
+    int? darkTextColor,
+    double? darkTint,
+    double? lightTint,
+    int? statsWidth,
+    int? cacheWidth,
+    int? binaryIterations,
+    double? surfaceMin,
+    double? surfaceMax,
   }) => ImageThemeTuning(
     contrastTarget: contrastTarget ?? this.contrastTarget,
     brightnessThreshold: brightnessThreshold ?? this.brightnessThreshold,
@@ -142,6 +198,29 @@ class ImageThemeTuning {
     'surface_opacity': surfaceOpacity,
     'auto_surface_opacity': autoSurfaceOpacity,
     'auto_show_through': autoShowThrough,
+    'primary_tone': primaryTone,
+    'primary_min_chroma': primaryMinChroma,
+    'primary_max_chroma': primaryMaxChroma,
+    'secondary_tone': secondaryTone,
+    'secondary_min_chroma': secondaryMinChroma,
+    'secondary_max_chroma': secondaryMaxChroma,
+    'tertiary_tone': tertiaryTone,
+    'tertiary_min_chroma': tertiaryMinChroma,
+    'tertiary_max_chroma': tertiaryMaxChroma,
+    'light_max_overlay': lightMaxOverlay,
+    'dark_min_overlay': darkMinOverlay,
+    'dark_max_overlay': darkMaxOverlay,
+    'overlay_min': overlayMin,
+    'overlay_max': overlayMax,
+    'light_text_color': lightTextColor,
+    'dark_text_color': darkTextColor,
+    'dark_tint': darkTint,
+    'light_tint': lightTint,
+    'stats_width': statsWidth,
+    'cache_width': cacheWidth,
+    'binary_iterations': binaryIterations,
+    'surface_min': surfaceMin,
+    'surface_max': surfaceMax,
   };
 
   factory ImageThemeTuning.fromJson(Map<String, dynamic> json) =>

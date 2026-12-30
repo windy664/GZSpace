@@ -9,12 +9,18 @@ class GzBackdropTheme extends ThemeExtension<GzBackdropTheme> {
     this.filePath,
     required this.lightOverlay,
     required this.darkOverlay,
+    required this.darkTint,
+    required this.lightTint,
+    required this.cacheWidth,
   });
 
   final String asset;
   final String? filePath;
   final double lightOverlay;
   final double darkOverlay;
+  final double darkTint;
+  final double lightTint;
+  final int cacheWidth;
 
   @override
   GzBackdropTheme copyWith({
@@ -22,11 +28,17 @@ class GzBackdropTheme extends ThemeExtension<GzBackdropTheme> {
     String? filePath,
     double? lightOverlay,
     double? darkOverlay,
+    double? darkTint,
+    double? lightTint,
+    int? cacheWidth,
   }) => GzBackdropTheme(
     asset: asset ?? this.asset,
     filePath: filePath ?? this.filePath,
     lightOverlay: lightOverlay ?? this.lightOverlay,
     darkOverlay: darkOverlay ?? this.darkOverlay,
+    darkTint: darkTint ?? this.darkTint,
+    lightTint: lightTint ?? this.lightTint,
+    cacheWidth: cacheWidth ?? this.cacheWidth,
   );
 
   @override
@@ -37,6 +49,9 @@ class GzBackdropTheme extends ThemeExtension<GzBackdropTheme> {
       filePath: t < 0.5 ? filePath : other.filePath,
       lightOverlay: lightOverlay + (other.lightOverlay - lightOverlay) * t,
       darkOverlay: darkOverlay + (other.darkOverlay - darkOverlay) * t,
+      darkTint: darkTint + (other.darkTint - darkTint) * t,
+      lightTint: lightTint + (other.lightTint - lightTint) * t,
+      cacheWidth: cacheWidth,
     );
   }
 }
@@ -66,11 +81,11 @@ class GzBackdrop extends StatelessWidget {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     // 全窗口统一遮罩：不再做左右渐变，竖屏也一致。
-    final overlay = dark
-        ? extension.darkOverlay.clamp(0.30, 0.85)
-        : extension.lightOverlay.clamp(0.10, 0.85);
+    final overlay = dark ? extension.darkOverlay : extension.lightOverlay;
     final tint = Color.alphaBlend(
-      theme.colorScheme.primary.withValues(alpha: dark ? 0.10 : 0.06),
+      theme.colorScheme.primary.withValues(
+        alpha: dark ? extension.darkTint : extension.lightTint,
+      ),
       dark ? Colors.black : Colors.white,
     );
     return Stack(
@@ -80,7 +95,7 @@ class GzBackdrop extends StatelessWidget {
           Image.file(
             File(extension.filePath!),
             fit: BoxFit.cover,
-            cacheWidth: 1280,
+            cacheWidth: extension.cacheWidth,
             filterQuality: FilterQuality.low,
             errorBuilder: (_, _, _) =>
                 ColoredBox(color: theme.colorScheme.surface),
@@ -89,7 +104,7 @@ class GzBackdrop extends StatelessWidget {
           Image.asset(
             extension.asset,
             fit: BoxFit.cover,
-            cacheWidth: 1280,
+            cacheWidth: extension.cacheWidth,
             filterQuality: FilterQuality.low,
             errorBuilder: (_, _, _) =>
                 ColoredBox(color: theme.colorScheme.surface),

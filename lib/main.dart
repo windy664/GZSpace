@@ -188,12 +188,13 @@ ThemeData _imageThemeData(
   final scrim = brightness == Brightness.dark
       ? theme.darkOverlay
       : theme.lightOverlay;
-  final alpha = tuning.autoSurfaceOpacity
+  final rawAlpha = tuning.autoSurfaceOpacity
       ? ImageThemeTuning.autoSurfaceAlpha(
           scrim,
           showThrough: tuning.autoShowThrough,
         )
-      : tuning.surfaceOpacity.clamp(0.2, 1.0);
+      : tuning.surfaceOpacity;
+  final alpha = rawAlpha.clamp(tuning.surfaceMin, tuning.surfaceMax);
   Color glass(Color color) => color.withValues(alpha: alpha);
   final scheme = base.copyWith(
     surface: glass(base.surface),
@@ -255,6 +256,9 @@ ThemeData _buildTheme(
           filePath: imageTheme.filePath,
           lightOverlay: imageTheme.lightOverlay,
           darkOverlay: imageTheme.darkOverlay,
+          darkTint: tuning.darkTint,
+          lightTint: tuning.lightTint,
+          cacheWidth: tuning.cacheWidth,
         ),
     ],
     scaffoldBackgroundColor: imageTheme == null

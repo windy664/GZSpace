@@ -490,6 +490,315 @@ class _PreferencesPageState extends State<PreferencesPage> {
     }
   }
 
+  Widget _advancedThemeCard(BuildContext context) {
+    final theme = Theme.of(context);
+    return _Card(
+      children: [
+        Theme(
+          data: theme.copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+            childrenPadding: const EdgeInsets.only(bottom: 8),
+            title: Text(
+              '全部公式常量',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: Text(
+              'HCT、遮罩钳制、文字色、采样/缓存、迭代次数。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            children: [
+              _paramGroup('取色 HCT'),
+              _tuningSlider(
+                '主色 tone',
+                _tuning.primaryTone,
+                20,
+                80,
+                60,
+                (v) => _setTuning(_tuning.copyWith(primaryTone: v)),
+              ),
+              _tuningSlider(
+                '主色 chroma 下限',
+                _tuning.primaryMinChroma,
+                0,
+                100,
+                100,
+                (v) => _setTuning(_tuning.copyWith(primaryMinChroma: v)),
+              ),
+              _tuningSlider(
+                '主色 chroma 上限',
+                _tuning.primaryMaxChroma,
+                0,
+                140,
+                140,
+                (v) => _setTuning(_tuning.copyWith(primaryMaxChroma: v)),
+              ),
+              _tuningSlider(
+                '次色 tone',
+                _tuning.secondaryTone,
+                20,
+                80,
+                60,
+                (v) => _setTuning(_tuning.copyWith(secondaryTone: v)),
+              ),
+              _tuningSlider(
+                '次色 chroma 下限',
+                _tuning.secondaryMinChroma,
+                0,
+                100,
+                100,
+                (v) => _setTuning(_tuning.copyWith(secondaryMinChroma: v)),
+              ),
+              _tuningSlider(
+                '次色 chroma 上限',
+                _tuning.secondaryMaxChroma,
+                0,
+                140,
+                140,
+                (v) => _setTuning(_tuning.copyWith(secondaryMaxChroma: v)),
+              ),
+              _tuningSlider(
+                '点缀 tone',
+                _tuning.tertiaryTone,
+                20,
+                80,
+                60,
+                (v) => _setTuning(_tuning.copyWith(tertiaryTone: v)),
+              ),
+              _tuningSlider(
+                '点缀 chroma 下限',
+                _tuning.tertiaryMinChroma,
+                0,
+                100,
+                100,
+                (v) => _setTuning(_tuning.copyWith(tertiaryMinChroma: v)),
+              ),
+              _tuningSlider(
+                '点缀 chroma 上限',
+                _tuning.tertiaryMaxChroma,
+                0,
+                140,
+                140,
+                (v) => _setTuning(_tuning.copyWith(tertiaryMaxChroma: v)),
+              ),
+              _paramGroup('遮罩钳制'),
+              _tuningSlider(
+                '浅色最高遮罩',
+                _tuning.lightMaxOverlay,
+                0.3,
+                1,
+                70,
+                (v) => _setTuning(_tuning.copyWith(lightMaxOverlay: v)),
+              ),
+              _tuningSlider(
+                '深色最低遮罩',
+                _tuning.darkMinOverlay,
+                0,
+                1,
+                100,
+                (v) => _setTuning(_tuning.copyWith(darkMinOverlay: v)),
+              ),
+              _tuningSlider(
+                '深色最高遮罩',
+                _tuning.darkMaxOverlay,
+                0,
+                1,
+                100,
+                (v) => _setTuning(_tuning.copyWith(darkMaxOverlay: v)),
+              ),
+              _tuningSlider(
+                '最终最低遮罩',
+                _tuning.overlayMin,
+                0,
+                1,
+                100,
+                (v) => _setTuning(_tuning.copyWith(overlayMin: v)),
+              ),
+              _tuningSlider(
+                '最终最高遮罩',
+                _tuning.overlayMax,
+                0,
+                1,
+                100,
+                (v) => _setTuning(_tuning.copyWith(overlayMax: v)),
+              ),
+              _paramGroup('文字与背景'),
+              _colorParam(
+                '浅色文字色',
+                _tuning.lightTextColor,
+                (v) => _setTuning(_tuning.copyWith(lightTextColor: v)),
+              ),
+              _colorParam(
+                '深色文字色',
+                _tuning.darkTextColor,
+                (v) => _setTuning(_tuning.copyWith(darkTextColor: v)),
+              ),
+              _tuningSlider(
+                '深色背景 tint',
+                _tuning.darkTint,
+                0,
+                0.3,
+                30,
+                (v) => _setTuning(_tuning.copyWith(darkTint: v)),
+              ),
+              _tuningSlider(
+                '浅色背景 tint',
+                _tuning.lightTint,
+                0,
+                0.3,
+                30,
+                (v) => _setTuning(_tuning.copyWith(lightTint: v)),
+              ),
+              _paramGroup('采样与材质'),
+              _tuningSlider(
+                '亮度统计宽度',
+                _tuning.statsWidth.toDouble(),
+                80,
+                320,
+                24,
+                (v) => _setTuning(_tuning.copyWith(statsWidth: v.round())),
+              ),
+              _tuningSlider(
+                '背景缓存宽度',
+                _tuning.cacheWidth.toDouble(),
+                640,
+                2560,
+                24,
+                (v) => _setTuning(_tuning.copyWith(cacheWidth: v.round())),
+              ),
+              _tuningSlider(
+                '二分迭代次数',
+                _tuning.binaryIterations.toDouble(),
+                8,
+                40,
+                32,
+                (v) =>
+                    _setTuning(_tuning.copyWith(binaryIterations: v.round())),
+              ),
+              _tuningSlider(
+                '材质最低不透明度',
+                _tuning.surfaceMin,
+                0.1,
+                1,
+                90,
+                (v) => _setTuning(_tuning.copyWith(surfaceMin: v)),
+              ),
+              _tuningSlider(
+                '材质最高不透明度',
+                _tuning.surfaceMax,
+                0.1,
+                1,
+                90,
+                (v) => _setTuning(_tuning.copyWith(surfaceMax: v)),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: Text(
+                  '改动后按「恢复默认」可回到当前这套基准值。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _paramGroup(String label) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+    child: Text(
+      label,
+      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+        color: Theme.of(context).colorScheme.primary,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
+
+  Widget _tuningSlider(
+    String label,
+    double value,
+    double min,
+    double max,
+    int divisions,
+    ValueChanged<double> onChanged,
+  ) {
+    final v = value.clamp(min, max);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              Text(
+                v.toStringAsFixed(v >= 10 ? 0 : 2),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Slider(
+          value: v,
+          min: min,
+          max: max,
+          divisions: divisions,
+          onChanged: onChanged,
+          onChangeEnd: (_) => _retune(),
+        ),
+      ],
+    );
+  }
+
+  Widget _colorParam(String label, int value, ValueChanged<int> onChanged) {
+    final hex =
+        '#${(value & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+          ),
+          SizedBox(
+            width: 110,
+            child: TextFormField(
+              initialValue: hex,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              decoration: const InputDecoration(
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              onFieldSubmitted: (raw) {
+                final parsed = int.tryParse(
+                  raw.replaceAll('#', '').replaceAll('0x', ''),
+                  radix: 16,
+                );
+                if (parsed == null) return;
+                onChanged(0xFF000000 | (parsed & 0xFFFFFF));
+                _retune();
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _appearance(BuildContext context) {
     final controller = widget.controller;
     final colors = [
@@ -678,6 +987,8 @@ class _PreferencesPageState extends State<PreferencesPage> {
             ),
           ],
         ),
+        const SizedBox(height: 14),
+        _advancedThemeCard(context),
         const SizedBox(height: 14),
       ],
       _Card(
