@@ -28,16 +28,16 @@ class _HomePageState extends State<HomePage>
   int _index = 0;
   int _previous = 0;
 
-  /// X 的 enter-pop / exit-pop：新页放大进来，旧页缩一点淡出。
+  /// X 的 enter-fade / exit-fade：新页直接「出现」，旧页淡出。
   ///
-  /// 取自 x.com 生产 CSS：
-  ///   enter-pop: opacity 0, scale(.92), translateY(8px) → 1
-  ///              .32s cubic-bezier(.16, 1, .3, 1)
-  ///   exit-pop:  opacity 0, scale(.96)
+  /// x.com 生产 CSS：
+  ///   enter-fade: opacity 0 → 1，.3s ease
+  ///   exit-fade:  opacity 1 → 0
+  /// 没有缩放、没有位移。
   late final AnimationController _pageAnim =
       AnimationController(
         vsync: this,
-        duration: const Duration(milliseconds: 320),
+        duration: const Duration(milliseconds: 300),
         value: 1,
       )..addStatusListener((status) {
         if (status == AnimationStatus.completed && mounted) {
@@ -78,7 +78,7 @@ class _HomePageState extends State<HomePage>
     super.dispose();
   }
 
-  /// 页面切换：新页从 92% 放大到 100%，旧页缩到 96% 淡出。
+  /// 页面切换：新页淡入「出现」，旧页同时淡出（交叉淡化）。
   /// 五个页面始终挂在树上（只在离屏时 Offstage），切走不丢滚动位置和 State。
   void _selectPage(int next) {
     if (next == _index && !_pageAnim.isAnimating) return;
@@ -99,12 +99,9 @@ class _HomePageState extends State<HomePage>
     return AnimatedBuilder(
       animation: _pageAnim,
       builder: (context, _) {
-        // X 的四段贝塞尔；先快后缓，收尾很稳。
+        // CSS 的 ease ≈ Flutter Curves.ease。
         final t = _pageAnim.isAnimating
-            ? Curves.easeOutCubic.transform(_pageAnim.value)
-            : 1.0;
-        final xCurve = _pageAnim.isAnimating
-            ? const Cubic(0.16, 1, 0.3, 1).transform(_pageAnim.value)
+            ? Curves.ease.transform(_pageAnim.value)
             : 1.0;
         final transitioning = _previous != _index && t < 1;
         return Stack(
@@ -112,32 +109,16 @@ class _HomePageState extends State<HomePage>
           children: [
             for (var i = 0; i < pages.length; i++)
               if (i == _index)
-                _pageSlot(
-                  pages[i],
-                  visible: true,
-                  current: true,
-                  opacity: xCurve,
-                  scale: 0.92 + 0.08 * xCurve,
-                  rise: (1 - xCurve) * 8,
-                )
+                _pageSlot(pages[i], visible: true, current: true, opacity: t)
               else if (i == _previous && transitioning)
                 _pageSlot(
                   pages[i],
                   visible: true,
                   current: false,
                   opacity: 1 - t,
-                  scale: 1 - 0.04 * t,
-                  rise: 0,
                 )
               else
-                _pageSlot(
-                  pages[i],
-                  visible: false,
-                  current: false,
-                  opacity: 1,
-                  scale: 1,
-                  rise: 0,
-                ),
+                _pageSlot(pages[i], visible: false, current: false, opacity: 1),
           ],
         );
       },
@@ -150,8 +131,6 @@ class _HomePageState extends State<HomePage>
     required bool visible,
     required bool current,
     required double opacity,
-    required double scale,
-    required double rise,
   }) {
     return Offstage(
       offstage: !visible,
@@ -159,13 +138,7 @@ class _HomePageState extends State<HomePage>
         enabled: visible,
         child: IgnorePointer(
           ignoring: !current,
-          child: Opacity(
-            opacity: opacity.clamp(0.0, 1.0),
-            child: Transform.translate(
-              offset: Offset(0, rise),
-              child: Transform.scale(scale: scale, child: page),
-            ),
-          ),
+          child: Opacity(opacity: opacity.clamp(0.0, 1.0), child: page),
         ),
       ),
     );
