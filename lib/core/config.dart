@@ -44,6 +44,12 @@ class AppConfig {
   /// SQLite 路径；空表示由 Rust 决定。
   static const String ffiDbPath = String.fromEnvironment('RU41_FFI_DB');
 
+  /// FFI 模式是否同时跑本机调度（抓取 + 到点提醒）；默认开。
+  static const bool localEngine = bool.fromEnvironment(
+    'RU41_LOCAL_ENGINE',
+    defaultValue: true,
+  );
+
   /// 学校两台常用入口：换网段时自动探测，不用重新编译。
   static const List<String> knownBaseUrls = [
     'http://192.168.50.1:4141',

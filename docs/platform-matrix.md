@@ -15,6 +15,11 @@
 | 本地通知 | `flutter_local_notifications`（任务终态） | 五端 |
 | 深链 | `app_links`：`gzspace://calendar|affairs|knowledge|chat|social` | 五端（Windows 启动时写 HKCU 协议） |
 | FFI 打包 | `tool/bundle_ffi.sh` + 自动发现 + ABI v2 校验 | 五端 |
+| 本机模式（C1） | `LocalTransport`：FFI `local.start` → 回环 HTTP（`lib/core/local_transport.dart`） | 五端（FFI 走动态库/静态库） |
+| 后台唤醒计划 | `planWakeups`（纯 Dart，`lib/platform/wake_plan.dart`）：账本 `due_in_secs` + 待办 `remind_at` → 唤醒/提醒计划；`test/wake_plan_test.dart` | 五端可算，Android/iOS 生效 |
+| Android 后台 | `BackgroundScheduler.kt`：AlarmManager（精确→非精确退化）+ 通知预排；`MainActivity` 注册 `gzspace/background` | Android |
+| iOS 后台 | `AppDelegate.swift`：`BGAppRefreshTask`（`com.gzspace.refresh`）+ `UNUserNotificationCenter` 预排；Info.plist 已声明 | iOS |
+| iOS FFI 链接 | `ios/Flutter/{Debug,Release}.xcconfig` 加 `-L/-lru41_ffi` + 头路径；`tool/ios_link_ffi.sh` 放入 device 静态库；CI ios job 先编 Ru41 再 `flutter build ios` | iOS（需 Ru41/GZSpace 同推后由 macOS runner 验） |
 
 ### WebView 引擎
 
@@ -69,7 +74,10 @@
 
 | 能力 | 说明 |
 |---|---|
-| Windows 单实例 | 深链唤起第二个进程会开新窗口（待加单实例锁转发） |
+| 桌面单实例 | `SingleInstance`（`lib/platform/single_instance.dart`，回环 TCP）：第二次启动唤醒已有窗口后退出；`test/single_instance_test.dart` | 桌面三端 |
+| 桌面托盘 | `AppTray`（`lib/platform/tray.dart`）：关闭窗口收进托盘，菜单显示/退出；Linux 需 `libayatana-appindicator3`（CI 已装） | 桌面三端 |
+| 后台执行详情 | 平台唤醒不再只发通知：Android `BackgroundWorker`（WorkManager）经 JNI 调 `ru41_engine_run_once`；iOS `AppDelegate` 直接调同一 C ABI。跑完按 `next_due_in_secs` 排下一次 |
+| 后台运行前置 | `libru41_ffi.so` 必须在 jniLibs（Ru41 CI 的 android artifact）；Dart 把 `db_path` 交给通道，原生存 prefs |
 | FFI 产物来源 | 需 Ru41 侧产出五端 lib；本仓库只负责放置与校验 |
 
 ## 验证命令

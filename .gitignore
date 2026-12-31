@@ -53,3 +53,6 @@ dart_defines.json
 # OHOS local signing material / generated project
 .signing/
 ohos/
+
+# Ru41 FFI 静态库由 tool/ios_link_ffi.sh 放入，不入库
+ios/ru41_ffi/*.a

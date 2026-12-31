@@ -33,6 +33,12 @@ android {
         versionName = flutter.versionName
     }
 
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
@@ -44,6 +50,8 @@ android {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // 后台一轮执行（AlarmManager 触发 → WorkManager worker → JNI → ru41 engine）。
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 }
 
 kotlin {

@@ -4,4 +4,10 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- 仅 debug：允许 adb 触发一次后台执行，生产构建不声明。 -->
+    <application>
+        <receiver
+            android:name=".DebugWakeReceiver"
+            android:exported="true" />
+    </application>
 </manifest>

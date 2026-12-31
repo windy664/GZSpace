@@ -1,1 +1,6 @@
 #include "Generated.xcconfig"
+
+// Ru41 FFI（C ABI）：静态库由 tool/ios_link_ffi.sh 放进 ios/ru41_ffi/。
+RU41_FFI_DIR = $(SRCROOT)/ru41_ffi
+HEADER_SEARCH_PATHS = $(inherited) $(RU41_FFI_DIR)/include
+OTHER_LDFLAGS = $(inherited) -L$(RU41_FFI_DIR) -lru41_ffi

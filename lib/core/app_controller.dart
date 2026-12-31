@@ -7,14 +7,16 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import 'chat.dart';
 import 'image_theme.dart';
 import 'config.dart';
-import 'ffi_transport.dart';
+import 'local_transport.dart';
 import 'http_transport.dart';
+import '../platform/background.dart';
 import '../platform/notifications.dart';
+import '../platform/wake_plan.dart';
 import 'secure_config.dart';
 import 'local_store.dart';
 import 'models.dart';
@@ -46,7 +48,7 @@ enum AccessMode {
   };
 }
 
-class AppController extends ChangeNotifier {
+class AppController extends ChangeNotifier with WidgetsBindingObserver {
   AppController([this._transport, LocalStore? store])
     : _store = store ?? LocalStore();
 
@@ -63,6 +65,10 @@ class AppController extends ChangeNotifier {
   Ru41Transport? get transport => _transport;
 
   StreamSubscription<TransportEvent>? _eventSub;
+
+  /// 最近一次算出的后台计划（暂停时直接交给系统，不用现算）。
+  WakePlan _lastPlan = WakePlan.empty;
+  bool _observerAdded = false;
 
   bool booting = true;
   bool busy = false;
@@ -215,7 +221,8 @@ class AppController extends ChangeNotifier {
 
   String get endpoint => _transport?.label ?? _baseUrl;
 
-  bool get isFfi => _transport is FfiTransport;
+  /// 本机模式（FFI 起回环 HTTP）：SSE 可用，所以 eventsOnline 也成立。
+  bool get isFfi => _transport is LocalTransport;
 
   /// 执行器是否在线。未知（HTTP 没有这个信息）时为 null。
   bool? get engineActive => meta?.workerActive;
@@ -223,7 +230,62 @@ class AppController extends ChangeNotifier {
   bool get hasPendingInteraction =>
       interactions.any((item) => item.pending && !item.expired);
 
+  /// 进入前台恢复时取消系统预排的提醒（交给进程内 `todo-remind`），
+  /// 退到后台时按账本把下一次唤醒与提醒交给系统。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      BackgroundScheduler.cancelReminders();
+      refreshAll();
+    } else if (state == AppLifecycleState.paused) {
+      unawaited(_scheduleBackground());
+    }
+  }
+
+  Future<void> _scheduleBackground() async {
+    await _syncBackgroundPlan();
+    final transport = _transport;
+    await BackgroundScheduler.apply(
+      _lastPlan,
+      dbPath: transport is LocalTransport ? transport.dbPath : null,
+    );
+  }
+
+  /// 拉调度账本（`engine.status`，HTTP 与 FFI 同一口径）+ 待办，
+  /// 算出「下次唤醒 / 预排提醒」。老后端没有这个接口时静默跳过。
+  Future<void> _syncBackgroundPlan() async {
+    if (!BackgroundScheduler.supported) return;
+    final transport = _transport;
+    if (transport == null) return;
+    var rows = <Map<String, dynamic>>[];
+    try {
+      final raw = await transport.call('engine.status');
+      if (raw is List) {
+        rows = raw.whereType<Map<String, dynamic>>().toList();
+      }
+    } catch (_) {
+      // 接口不存在/网络失败：不排唤醒，其余照旧。
+    }
+    final overview = todos;
+    final all = <TodoItem>[
+      ...?overview?.today,
+      ...?overview?.recent,
+      ...?overview?.longTerm,
+      ...?overview?.overdue,
+      ...?overview?.inbox,
+    ];
+    _lastPlan = planWakeups(
+      engineRows: rows,
+      todos: all,
+      now: DateTime.now(),
+    );
+  }
+
   Future<void> bootstrap() async {
+    if (!_observerAdded) {
+      WidgetsBinding.instance.addObserver(this);
+      _observerAdded = true;
+    }
     try {
       // 先读钥匙串里的连接配置；没有再用编译期注入的默认值。
       final saved = await SecureConfig.load();
@@ -764,12 +826,14 @@ class AppController extends ChangeNotifier {
               '请设置 RU41_FFI_LIB，或放到可执行文件同目录',
         );
       }
-      final ffi = await FfiTransport.open(
+      // C1：FFI 起进程内 ru41（回环 HTTP），数据面走完整 `/api/v1`
+      // ——聊天/消息/办事/智慧树登录/SSE 都不用再在 FFI 里实现一遍。
+      final local = await LocalTransport.open(
         libraryPath: lib,
         dbPath: AppConfig.ffiDbPath.isEmpty ? null : AppConfig.ffiDbPath,
+        engine: AppConfig.localEngine,
       );
-      await ffi.primeStatus();
-      return ffi;
+      return local;
     }
     return HttpTransport(baseUrl: _baseUrl, token: _token);
   }
@@ -800,6 +864,7 @@ class AppController extends ChangeNotifier {
       meta = status is Map<String, dynamic>
           ? MetaStatus.fromJson(status)
           : null;
+      unawaited(_syncBackgroundPlan());
     } catch (error) {
       lastError = _describe(error);
     } finally {
@@ -1518,6 +1583,11 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     try {
       _transport = await _createTransport();
+      final transport = _transport;
+      if (transport is LocalTransport) {
+        // 后台 worker 要打开同一份库；首次启动就先记住路径，别等用户退后台。
+        await BackgroundScheduler.rememberDbPath(transport.dbPath);
+      }
       await refreshAll();
       await loadBackends();
       _listenEvents();
@@ -1536,6 +1606,10 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_observerAdded) {
+      WidgetsBinding.instance.removeObserver(this);
+      _observerAdded = false;
+    }
     _streamNotifyTimer?.cancel();
     _detachRunStream();
     _refreshTimer?.cancel();

@@ -8,14 +8,26 @@ import 'package:window_manager/window_manager.dart';
 import 'core/app_controller.dart';
 import 'core/image_theme.dart';
 import 'platform/notifications.dart';
+import 'platform/single_instance.dart';
+import 'platform/tray.dart';
 import 'ui/backdrop.dart';
 import 'ui/image_theme_extractor.dart';
 import 'ui/home_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final desktop = Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+  // 桌面单实例：第二次启动只唤醒已有窗口（linux/windows/macos 一致）。
+  SingleInstance? single;
+  if (desktop) {
+    single = SingleInstance();
+    if (!await single.acquire()) {
+      // 已通知主实例显示窗口，本进程直接退出。
+      exit(0);
+    }
+  }
   // 桌面三端：统一初始窗口尺寸与最小尺寸，避免内容被压扁。
-  if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
+  if (desktop) {
     await windowManager.ensureInitialized();
     final options = WindowOptions(
       size: const Size(1280, 820),
@@ -31,6 +43,31 @@ Future<void> main() async {
       await windowManager.show();
       await windowManager.focus();
     });
+  }
+  // 窗口 ready 之后再挂激活监听（事件在 SingleInstance 里缓冲，不会丢）。
+  Future<void> showWindow() async {
+    try {
+      await windowManager.show();
+      await windowManager.focus();
+    } catch (_) {
+      // 窗口已销毁等情况：忽略。
+    }
+  }
+
+  Future<void> quitApp() async {
+    await AppTray.instance.dispose();
+    try {
+      await windowManager.destroy();
+    } catch (_) {
+      // 忽略：进程直接退出。
+    }
+    exit(0);
+  }
+
+  single?.activations.listen((_) => showWindow());
+  // 桌面托盘：关窗口收进托盘，菜单可显示/退出（不可用时静默降级）。
+  if (desktop) {
+    await AppTray.instance.init(onShow: showWindow, onQuit: quitApp);
   }
   await Notifications.instance.init();
   // 首次启动申请通知权限（Android 13+ / iOS / macOS），被拒也不影响使用。

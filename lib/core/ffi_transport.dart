@@ -230,6 +230,9 @@ class FfiTransport implements Ru41Transport {
   Stream<TransportEvent> taskStream(int taskId, {int after = 0}) =>
       const Stream.empty();
 
+  /// 句柄实际使用的 SQLite 路径（后台 worker 要打开同一份库）。
+  String get dbPath => _dbPath;
+
   /// 读取 `meta.status` 并记录 db 路径，供 [label] 展示。
   Future<void> primeStatus() async {
     final status = await call('meta.status');

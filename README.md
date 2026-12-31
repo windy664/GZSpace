@@ -28,7 +28,8 @@ flutter build apk         # 安卓
 | 模式 | 配置 | 说明 |
 |---|---|---|
 | HTTP + SSE（默认） | `RU41_BASE_URL` / `RU41_TOKEN` | 连远端或本机的 `ru41 serve` |
-| C ABI（FFI） | `RU41_TRANSPORT=ffi`、`RU41_FFI_LIB`、`RU41_FFI_DB` | 本机瘦核心，不跑 Agent/插件 |
+| 本机（FFI + 回环 HTTP） | `RU41_TRANSPORT=ffi`、`RU41_FFI_LIB`、`RU41_FFI_DB` | FFI 起进程内 `ru41`（127.0.0.1 随机端口），数据面仍走完整 `/api/v1`：聊天/消息/办事/SSE 全可用；`RU41_LOCAL_ENGINE=false` 只读不抓取 |
+| C ABI 瘦核心 | （内部实现） | 仅 `todos/calendar/tasks/interactions`，已被本机模式取代 |
 
 ```bash
 # 先构建后端瘦核心
