@@ -274,11 +274,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       ...?overview?.overdue,
       ...?overview?.inbox,
     ];
-    _lastPlan = planWakeups(
-      engineRows: rows,
-      todos: all,
-      now: DateTime.now(),
-    );
+    _lastPlan = planWakeups(engineRows: rows, todos: all, now: DateTime.now());
   }
 
   Future<void> bootstrap() async {

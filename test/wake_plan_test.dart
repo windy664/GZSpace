@@ -80,29 +80,57 @@ void main() {
     final plan = planWakeups(
       engineRows: const [],
       todos: [
-        todo(id: 'late', remindAt: now.add(const Duration(minutes: 30)).millisecondsSinceEpoch ~/ 1000),
-        todo(id: 'early', remindAt: now.add(const Duration(minutes: 5)).millisecondsSinceEpoch ~/ 1000),
-        todo(id: 'past', remindAt: now.subtract(const Duration(minutes: 5)).millisecondsSinceEpoch ~/ 1000),
+        todo(
+          id: 'late',
+          remindAt:
+              now.add(const Duration(minutes: 30)).millisecondsSinceEpoch ~/
+              1000,
+        ),
+        todo(
+          id: 'early',
+          remindAt:
+              now.add(const Duration(minutes: 5)).millisecondsSinceEpoch ~/
+              1000,
+        ),
+        todo(
+          id: 'past',
+          remindAt:
+              now.subtract(const Duration(minutes: 5)).millisecondsSinceEpoch ~/
+              1000,
+        ),
         todo(
           id: 'done',
-          remindAt: now.add(const Duration(minutes: 10)).millisecondsSinceEpoch ~/ 1000,
+          remindAt:
+              now.add(const Duration(minutes: 10)).millisecondsSinceEpoch ~/
+              1000,
           status: TodoStatus.completed,
         ),
-        todo(id: 'far', remindAt: now.add(const Duration(hours: 30)).millisecondsSinceEpoch ~/ 1000),
+        todo(
+          id: 'far',
+          remindAt:
+              now.add(const Duration(hours: 30)).millisecondsSinceEpoch ~/ 1000,
+        ),
         todo(id: 'none', remindAt: null),
       ],
       now: now,
       horizon: const Duration(hours: 24),
     );
-    expect(plan.reminders.map((item) => item.title).toList(), ['early', 'late']);
+    expect(plan.reminders.map((item) => item.title).toList(), [
+      'early',
+      'late',
+    ]);
     expect(plan.reminders.first.at.isBefore(plan.reminders.last.at), isTrue);
   });
 
   test('同一待办重复出现只保留一条（按 stable id 覆盖）', () {
-    final at = now.add(const Duration(minutes: 5)).millisecondsSinceEpoch ~/ 1000;
+    final at =
+        now.add(const Duration(minutes: 5)).millisecondsSinceEpoch ~/ 1000;
     final plan = planWakeups(
       engineRows: const [],
-      todos: [todo(id: 'same', remindAt: at), todo(id: 'same', remindAt: at)],
+      todos: [
+        todo(id: 'same', remindAt: at),
+        todo(id: 'same', remindAt: at),
+      ],
       now: now,
     );
     expect(plan.reminders, hasLength(1));
@@ -113,7 +141,8 @@ void main() {
       for (var i = 0; i < 40; i++)
         todo(
           id: 't$i',
-          remindAt: now.add(Duration(minutes: i + 1)).millisecondsSinceEpoch ~/ 1000,
+          remindAt:
+              now.add(Duration(minutes: i + 1)).millisecondsSinceEpoch ~/ 1000,
         ),
     ];
     final plan = planWakeups(
@@ -143,7 +172,9 @@ void main() {
       todos: [
         todo(
           id: 'a',
-          remindAt: now.add(const Duration(minutes: 2)).millisecondsSinceEpoch ~/ 1000,
+          remindAt:
+              now.add(const Duration(minutes: 2)).millisecondsSinceEpoch ~/
+              1000,
           title: '交作业',
         ),
       ],

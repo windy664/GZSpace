@@ -108,8 +108,7 @@ WakePlan planWakeups({
     byId['todo:${todo.id}'] = plan;
   }
 
-  final reminders = byId.values.toList()
-    ..sort((a, b) => a.at.compareTo(b.at));
+  final reminders = byId.values.toList()..sort((a, b) => a.at.compareTo(b.at));
   if (reminders.length > maxReminders) {
     reminders.removeRange(maxReminders, reminders.length);
   }

@@ -38,20 +38,17 @@ class SingleInstance {
         shared: false,
       );
       _server = server;
-      server.listen(
-        (socket) async {
-          try {
-            socket.write('show');
-            await socket.flush();
-          } catch (_) {
-            // 对端提前断开不影响主实例。
-          } finally {
-            await socket.close();
-          }
-          if (!_activations.isClosed) _activations.add(null);
-        },
-        onError: (_) {},
-      );
+      server.listen((socket) async {
+        try {
+          socket.write('show');
+          await socket.flush();
+        } catch (_) {
+          // 对端提前断开不影响主实例。
+        } finally {
+          await socket.close();
+        }
+        if (!_activations.isClosed) _activations.add(null);
+      }, onError: (_) {});
       return true;
     } on SocketException {
       await _notifyPrimary();

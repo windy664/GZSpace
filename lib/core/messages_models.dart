@@ -352,9 +352,7 @@ class MsgMessage {
             'video' => text.isEmpty ? '[视频]' : '[视频] $text',
             'system' => text.isEmpty ? '系统消息' : text,
             'recalled' =>
-              senderName.trim().isEmpty
-                  ? '一条消息被撤回'
-                  : '$senderName 撤回了一条消息',
+              senderName.trim().isEmpty ? '一条消息被撤回' : '$senderName 撤回了一条消息',
             _ => text.isEmpty ? '[非文本消息]' : text,
           };
     // `[握手]` 这类表情短码统一换成 emoji；未知方括号内容保持原样。

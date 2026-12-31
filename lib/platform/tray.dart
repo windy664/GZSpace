@@ -23,7 +23,8 @@ class AppTray with TrayListener, WindowListener {
 
   bool get ready => _ready;
 
-  bool get supported => Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+  bool get supported =>
+      Platform.isLinux || Platform.isWindows || Platform.isMacOS;
 
   Future<void> init({
     required Future<void> Function() onShow,

@@ -57,7 +57,10 @@ class LocalTransport implements Ru41Transport {
       await home.create(recursive: true);
       targetDb = '${home.path}/state.db';
     }
-    final ffi = await FfiTransport.open(libraryPath: libraryPath, dbPath: targetDb);
+    final ffi = await FfiTransport.open(
+      libraryPath: libraryPath,
+      dbPath: targetDb,
+    );
     try {
       final started = await ffi.call('local.start', {
         'engine': engine,
@@ -71,10 +74,7 @@ class LocalTransport implements Ru41Transport {
       final baseUrl = '${map['base_url'] ?? ''}';
       final localToken = '${map['token'] ?? ''}';
       if (baseUrl.isEmpty || localToken.isEmpty) {
-        throw TransportException(
-          'unavailable',
-          'local.start 返回不完整：$map',
-        );
+        throw TransportException('unavailable', 'local.start 返回不完整：$map');
       }
       await ffi.primeStatus();
       final http = HttpTransport(baseUrl: baseUrl, token: localToken);
