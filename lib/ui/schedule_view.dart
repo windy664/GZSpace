@@ -364,15 +364,21 @@ class _ScheduleViewState extends State<ScheduleView> {
             tooltip: '上一页',
             onTap: () => _shiftPage(-1),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Text(
-              sameMonth
-                  ? '${_pageStart.month} 月 ${_pageStart.day} – ${last.day} 日'
-                  : '${_pageStart.month} 月 ${_pageStart.day} 日 – '
-                        '${last.month} 月 ${last.day} 日',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w600,
+          // 窄屏（手机竖屏 3 天视图）里这段日期会和右侧按钮挤爆 Row：
+          // 让它可收缩并省略，保证 400px 宽也不横向溢出。
+          Flexible(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Text(
+                sameMonth
+                    ? '${_pageStart.month} 月 ${_pageStart.day} – ${last.day} 日'
+                    : '${_pageStart.month} 月 ${_pageStart.day} 日 – '
+                          '${last.month} 月 ${last.day} 日',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),
