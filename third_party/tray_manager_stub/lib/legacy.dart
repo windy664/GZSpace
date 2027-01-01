@@ -5,9 +5,8 @@
 library;
 
 class MenuItem {
-  MenuItem({this.key, String? label, this.sublabel, this.toolTip})
-    : label = label,
-      type = 'normal';
+  MenuItem({this.key, this.label, this.sublabel, this.toolTip})
+    : type = 'normal';
 
   MenuItem.separator()
     : key = null,
