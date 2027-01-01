@@ -16,7 +16,10 @@ import 'ui/home_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final desktop = Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+  // OHOS 上 Platform.isLinux 可能为真，但 window_manager/tray 插件不可用。
+  final ohos = Platform.operatingSystem == 'ohos';
+  final desktop =
+      !ohos && (Platform.isLinux || Platform.isWindows || Platform.isMacOS);
   // 桌面单实例：第二次启动只唤醒已有窗口（linux/windows/macos 一致）。
   SingleInstance? single;
   if (desktop) {

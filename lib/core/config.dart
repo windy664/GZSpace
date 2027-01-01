@@ -76,6 +76,8 @@ class AppConfig {
   /// 4. iOS：静态链接进进程，用 `DynamicLibrary.process()`。
   static String get resolvedFfiLibrary {
     if (ffiLibrary.trim().isNotEmpty) return ffiLibrary.trim();
+    // 鸿蒙：native 库随 HAP 打进 libs/arm64-v8a，按 soname 加载。
+    if (Platform.operatingSystem == 'ohos') return 'libru41_ffi.so';
     if (Platform.isIOS) return '__process__';
     if (Platform.isAndroid) return 'libru41_ffi.so';
     final dir = File(Platform.resolvedExecutable).parent.path;

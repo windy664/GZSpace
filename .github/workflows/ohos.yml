@@ -45,7 +45,8 @@ jobs:
       - name: deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y unzip zip libglu1-mesa
+          sudo apt-get install -y unzip zip libglu1-mesa \
+            libgtk-3-dev libx11-dev libxi-dev
 
       - uses: actions/setup-java@v4
         with:
@@ -110,7 +111,7 @@ jobs:
 
       - name: ohos dependency overrides
         run: |
-          printf '\n\ndependency_overrides:\n  material_ui:\n    git:\n      url: https://github.com/deretame/material_ui_ohos.git\n      ref: main\n  cupertino_ui:\n    git:\n      url: https://github.com/deretame/cupertino_ui_ohos.git\n      ref: main\n' >> pubspec.yaml
+          printf '\n\ndependency_overrides:\n  material_ui:\n    git:\n      url: https://github.com/deretame/material_ui_ohos.git\n      ref: main\n  cupertino_ui:\n    git:\n      url: https://github.com/deretame/cupertino_ui_ohos.git\n      ref: main\n  tray_manager:\n    path: third_party/tray_manager_stub\n' >> pubspec.yaml
           tail -15 pubspec.yaml
 
       - name: pub get
@@ -118,6 +119,30 @@ jobs:
 
       - name: patch packages for TargetPlatform.ohos
         run: python3 tool/ohos_patch_packages.py
+
+      - name: build ru41 ffi (ohos)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/windy664/Ru41 /tmp/ru41-src
+          rustup target add aarch64-unknown-linux-ohos
+          native="$(find "$DEVECO_SDK_HOME" -type d -path '*native/llvm/bin' | head -1)"
+          [ -x "$native/clang" ] || { echo "no ohos clang under $DEVECO_SDK_HOME" >&2; exit 1; }
+          native_root="$(dirname "$(dirname "$native")")"
+          printf '#!/bin/sh\nexec "%s" --target=aarch64-linux-ohos --sysroot="%s/sysroot" "$@"\n' \
+            "$native/clang" "$native_root" > /tmp/ohos-clang
+          chmod +x /tmp/ohos-clang
+          CC_aarch64_unknown_linux_ohos=/tmp/ohos-clang \
+          AR_aarch64_unknown_linux_ohos="$native/llvm-ar" \
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER=/tmp/ohos-clang \
+            cargo rustc --locked --release \
+              --manifest-path /tmp/ru41-src/crates/ru41-ffi/Cargo.toml \
+              --lib --crate-type cdylib \
+              --target aarch64-unknown-linux-ohos \
+              --no-default-features --features static-plugins
+          mkdir -p ohos/entry/libs/arm64-v8a
+          cp /tmp/ru41-src/crates/ru41-ffi/target/aarch64-unknown-linux-ohos/release/libru41_ffi.so \
+            ohos/entry/libs/arm64-v8a/libru41_ffi.so
+          ls -lh ohos/entry/libs/arm64-v8a/libru41_ffi.so
 
       - name: skip AGC auto-signing
         run: |
