@@ -138,7 +138,7 @@ jobs:
               --manifest-path /tmp/ru41-src/crates/ru41-ffi/Cargo.toml \
               --lib --crate-type cdylib \
               --target aarch64-unknown-linux-ohos \
-              --no-default-features --features static-plugins
+              --no-default-features --features static-plugins,agent
           mkdir -p ohos/entry/libs/arm64-v8a
           cp /tmp/ru41-src/crates/ru41-ffi/target/aarch64-unknown-linux-ohos/release/libru41_ffi.so \
             ohos/entry/libs/arm64-v8a/libru41_ffi.so
