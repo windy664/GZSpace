@@ -176,9 +176,8 @@ jobs:
   ohos:
     name: build ohos hap
     needs: analyze
-    if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.with_ohos) ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # HAP 构建要下 2GB CLT、跑 oh-flutter，只在明确要求时跑（不再随 main push）。
+    if: github.event_name == 'workflow_dispatch' && inputs.with_ohos
     uses: ./.github/workflows/ohos.yml
     with:
       flutter_ref: ${{ inputs.flutter_ref || '3.50.0+ohos-1.4.3' }}
