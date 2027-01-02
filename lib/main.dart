@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flex_color_scheme/flex_color_scheme.dart';
@@ -74,7 +75,9 @@ Future<void> main() async {
   }
   await Notifications.instance.init();
   // 首次启动申请通知权限（Android 13+ / iOS / macOS），被拒也不影响使用。
-  await Notifications.instance.requestPermission();
+  // ⚠️ 不能 await：iOS 上这个 Future 要等用户点“允许/不允许”才完成，
+  // 会把 runApp 和 AppController.bootstrap（FFI/local.start）一起卡住。
+  unawaited(Notifications.instance.requestPermission());
   runApp(GzSpaceApp(controller: AppController()));
 }
 
